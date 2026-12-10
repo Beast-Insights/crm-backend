@@ -48,11 +48,83 @@ export type TransactionResult = {
   amount_authorized: number | null;
   provider_data: string;
   processed_at: Date | null;
-  resolved_by: 'sync' | null;
+  resolved_by: 'sync' | 'reconciliation' | null;
 };
 
 export async function resolveTransaction(tx: Tx, id: string, result: TransactionResult) {
   await tx.updateTable('sales.transactions').set(result).where('id', '=', id).execute();
+}
+
+// The status checker's resolve: only a row still waiting is changed, so a late live answer
+// and the checker can never both record a result. false: someone else already did.
+export async function resolveIfUnresolved(
+  tx: Tx,
+  id: string,
+  result: TransactionResult,
+): Promise<boolean> {
+  const row = await tx
+    .updateTable('sales.transactions')
+    .set(result)
+    .where('id', '=', id)
+    .where('status', 'in', ['pending', 'unknown'])
+    .returning('id')
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+// Payments still waiting for an answer: `unknown` (sent, no answer) after unknownBefore, and
+// `pending` (the row was written, the result never recorded) after pendingBefore, oldest
+// first. For a refund or void, also the sale's NMI id (a void is found under it).
+export async function findUnresolvedTransactions(
+  tx: Tx,
+  opts: { unknownBefore: Date; pendingBefore: Date; limit: number },
+) {
+  return tx
+    .selectFrom('sales.transactions as t')
+    .leftJoin('sales.transactions as sale', (j) =>
+      j
+        .onRef('sale.client_id', '=', 't.client_id')
+        .onRef('sale.id', '=', 't.parent_transaction_id'),
+    )
+    .leftJoin('ref.reason_codes as r', 'r.id', 't.reason_code_id')
+    .select([
+      't.id',
+      't.order_id',
+      't.transaction_type',
+      't.status',
+      't.amount',
+      't.currency',
+      't.attempt_no',
+      't.provider_account_id',
+      't.payment_method_id',
+      't.parent_transaction_id',
+      't.created_at',
+      'sale.provider_txn_id as sale_provider_txn_id',
+      'r.code as reason_code',
+    ])
+    .where('t.transaction_type', 'in', ['sale', 'refund', 'void'])
+    .where((eb) =>
+      eb.or([
+        eb.and([eb('t.status', '=', 'unknown'), eb('t.created_at', '<', opts.unknownBefore)]),
+        eb.and([eb('t.status', '=', 'pending'), eb('t.created_at', '<', opts.pendingBefore)]),
+      ]),
+    )
+    .orderBy('t.created_at')
+    .limit(opts.limit)
+    .execute();
+}
+
+// Another void of the same sale that is already approved (NMI voids a sale only once)
+export async function hasApprovedVoid(tx: Tx, saleId: string, exceptId: string) {
+  const row = await tx
+    .selectFrom('sales.transactions')
+    .select('id')
+    .where('parent_transaction_id', '=', saleId)
+    .where('transaction_type', '=', 'void')
+    .where('status', '=', 'approved')
+    .where('id', '<>', exceptId)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 export async function setOrderStatus(tx: Tx, id: string, status: string) {
