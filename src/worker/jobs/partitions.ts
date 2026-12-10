@@ -10,6 +10,10 @@ export const PARTITIONED_TABLES = [
   'platform.outbound_requests',
   'platform.inbound_messages',
   'platform.webhook_delivery_attempts',
+  'platform.postback_attempts',
+  'platform.import_records',
+  'platform.signals',
+  'provider.provider_record_actions',
 ] as const;
 
 // Creating a partition needs a strong lock on the parent table. While it waits, every new
