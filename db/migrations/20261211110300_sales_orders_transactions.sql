@@ -227,9 +227,10 @@ CREATE TABLE sales.transactions (
     transaction_type NOT IN ('refund', 'void', 'capture') OR parent_transaction_id IS NOT NULL),
   CONSTRAINT transactions_status_check CHECK (status IN (
     'pending', 'requires_action', 'processing', 'unknown', 'approved', 'declined', 'failed', 'cancelled')),
-  CONSTRAINT transactions_failure_source_check CHECK (
+  -- set only on a final failure (never on unknown, which can still become approved)
+  CONSTRAINT transactions_failure_source_check CHECK (failure_source IS NULL OR (
     failure_source IN ('issuer', 'gateway_rule', 'fraud_screen', 'provider_error', 'timeout', 'not_sent')
-    AND status IN ('declined', 'failed')),
+    AND status IN ('declined', 'failed'))),
   CONSTRAINT transactions_resolved_by_check CHECK (resolved_by IN ('sync', 'reconciliation', 'webhook', 'import')),
   CONSTRAINT transactions_origin_check CHECK (origin IN ('native', 'imported'))
 );
