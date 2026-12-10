@@ -98,7 +98,10 @@ describe('partitions', () => {
   });
 
   it('lets the worker role create upcoming partitions', async () => {
-    await expect(ensurePartitions(app, createLogger('silent'), 6)).resolves.toBeUndefined();
+    // another test file may hold a lock on platform.events; the job then skips and retries
+    await expect
+      .poll(() => ensurePartitions(app, createLogger('silent'), 6), { timeout: 15_000 })
+      .toEqual([]);
     const { rows } = await sql<{ count: number }>`
       SELECT count(*)::int AS count FROM pg_inherits
        WHERE inhparent = 'platform.events'::regclass`.execute(admin);

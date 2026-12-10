@@ -1,3 +1,5 @@
+import type { Request } from 'express';
+
 import type { Ctx } from '../platform/context.js';
 import type { Logger } from '../platform/logger.js';
 
@@ -24,7 +26,7 @@ declare global {
 }
 
 // The service context for an authenticated request.
-export function ctxOf(req: Express.Request): Ctx {
+export function ctxOf(req: Request): Ctx {
   if (!req.auth) {
     throw new Error('ctxOf called on an unauthenticated request');
   }
@@ -33,5 +35,6 @@ export function ctxOf(req: Express.Request): Ctx {
     actor: { type: 'api_key', id: req.auth.apiKeyId },
     requestId: req.requestId,
     log: req.log,
+    idempotencyKey: req.method === 'POST' ? req.get('Idempotency-Key') : undefined,
   };
 }

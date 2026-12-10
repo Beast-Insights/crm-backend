@@ -1,0 +1,123 @@
+import type { Ctx } from '../../platform/context.js';
+import { type Db, type Tx, withClient } from '../../platform/db.js';
+import { AppError } from '../../platform/errors.js';
+import { fromMinorUnits } from '../../platform/money.js';
+import { toPublicId } from '../../platform/public-id.js';
+import {
+  findActiveCampaigns,
+  findCampaign,
+  findCampaignMids,
+  findCampaignOffers,
+  findProviderAccount,
+} from './repo.js';
+import type { CampaignResponse } from './schemas.js';
+
+// The catalog module's public interface: campaigns, offers, products, MIDs.
+// Functions ending in InTx run inside the caller's transaction (used by orders).
+
+export type MidChoice = {
+  midId: string;
+  midName: string;
+  processorId: string | null;
+  descriptor: string;
+  providerAccountId: string;
+  providerCode: string;
+  apiBaseUrl: string | null;
+  credentialsSecretRef: string | null;
+};
+
+export type OrderPlan = {
+  campaignId: string;
+  currency: string;
+  campaignOfferId: string;
+  offerId: string;
+  offerCycleId: string;
+  offerKind: string;
+  productId: string;
+  productName: string;
+  unitPriceAmount: number;
+  // in the order to try them. Sandbox: gateway_no order. Live: Beast routing decides.
+  mids: MidChoice[];
+};
+
+export async function listCampaigns(db: Db, ctx: Ctx): Promise<CampaignResponse[]> {
+  return withClient(db, ctx.clientId, async (tx) => {
+    const campaigns = await findActiveCampaigns(tx);
+    const offers = await findCampaignOffers(
+      tx,
+      campaigns.map((c) => c.id),
+    );
+    return campaigns.map((campaign) => ({
+      object: 'campaign' as const,
+      id: toPublicId('campaign', campaign.id),
+      campaign_no: campaign.campaign_no,
+      name: campaign.name,
+      currency: campaign.currency,
+      offers: offers
+        .filter((o) => o.campaign_id === campaign.id)
+        .map((o) => ({
+          offer_id: toPublicId('offer', o.offer_id),
+          name: o.offer_name,
+          role: o.role as 'main' | 'upsell',
+          position: o.position,
+          product_name: o.product_name,
+          price_amount: fromMinorUnits(o.price_amount, o.currency),
+          currency: o.currency,
+        })),
+    }));
+  });
+}
+
+// Everything an order needs from the catalog, checked: the campaign, its main offer, the
+// first-cycle price and product, and the MIDs to charge on.
+export async function planOrderInTx(
+  tx: Tx,
+  campaignId: string,
+  offerId: string,
+): Promise<OrderPlan> {
+  const campaign = await findCampaign(tx, campaignId);
+  if (campaign?.status !== 'active') {
+    throw new AppError('CAMPAIGN_NOT_FOUND', 404, 'Campaign not found', { field: 'campaign_id' });
+  }
+  const offer = (await findCampaignOffers(tx, [campaignId])).find((o) => o.offer_id === offerId);
+  if (offer?.role !== 'main') {
+    throw new AppError(
+      'OFFER_NOT_ALLOWED',
+      400,
+      'This offer is not the main offer of the campaign',
+      {
+        field: 'items.0.offer_id',
+      },
+    );
+  }
+  const mids = await findCampaignMids(tx, campaignId);
+  return {
+    campaignId,
+    currency: campaign.currency,
+    campaignOfferId: offer.campaign_offer_id,
+    offerId: offer.offer_id,
+    offerCycleId: offer.offer_cycle_id,
+    offerKind: offer.offer_kind,
+    productId: offer.product_id,
+    productName: offer.product_name,
+    unitPriceAmount: offer.price_amount,
+    mids: mids.map((m) => ({
+      midId: m.mid_id,
+      midName: m.mid_name,
+      processorId: m.external_ref,
+      descriptor: m.descriptor,
+      providerAccountId: m.provider_account_id,
+      providerCode: m.provider_code,
+      apiBaseUrl: m.api_base_url,
+      credentialsSecretRef: m.credentials_secret_ref,
+    })),
+  };
+}
+
+export async function providerAccountInTx(tx: Tx, providerAccountId: string) {
+  const account = await findProviderAccount(tx, providerAccountId);
+  if (!account) {
+    throw new AppError('PROVIDER_ACCOUNT_NOT_FOUND', 500, 'Provider account not found');
+  }
+  return account;
+}

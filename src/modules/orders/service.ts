@@ -1,0 +1,761 @@
+import {
+  type NmiAccount,
+  nmiRefund,
+  type NmiResult,
+  nmiSale,
+  nmiVoid,
+} from '../../adapters/nmi/nmi.js';
+import type { Vgs } from '../../adapters/vgs/vgs.js';
+import type { Ctx } from '../../platform/context.js';
+import { type Db, type Tx, withClient } from '../../platform/db.js';
+import { AppError } from '../../platform/errors.js';
+import { writeEvent } from '../../platform/events.js';
+import { markChargeSent } from '../../platform/idempotency.js';
+import { uuidv7 } from '../../platform/ids.js';
+import { fromMinorUnits, toMinorUnits } from '../../platform/money.js';
+import { ProviderCallError } from '../../platform/provider-http.js';
+import { toPublicId } from '../../platform/public-id.js';
+import { resolveSecret } from '../../platform/secrets.js';
+import { type MidChoice, planOrderInTx, providerAccountInTx } from '../catalog/service.js';
+import {
+  attachCardInTx,
+  type CardOnCustomer,
+  customersInTx,
+  markCardOnFileInTx,
+  paymentMethodsInTx,
+  upsertCustomerForOrderInTx,
+} from '../customers/service.js';
+import {
+  findOrder,
+  findOrderItems,
+  findOrderPaymentMethods,
+  findReasonCode,
+  findTransaction,
+  findTransactions,
+  insertOrder,
+  insertOrderItem,
+  insertTransaction,
+  nextOrderNo,
+  resolveTransaction,
+  searchOrders,
+  setItemsStatus,
+  setOrderStatus,
+  sumRefunded,
+  type TransactionResult,
+} from './repo.js';
+import type {
+  CreateOrderBody,
+  ListOrdersQuery,
+  OrderResponse,
+  OrderSummaryResponse,
+  RefundBody,
+  TransactionResponse,
+  VoidBody,
+} from './schemas.js';
+
+// The orders module: create and charge an order, read orders, refund and void charges.
+// Payment rules (docs/PAYMENTS.md):
+// - every charge row and the idempotency checkpoint commit BEFORE the charge is sent
+// - a call with no answer leaves the charge `unknown` and is never sent again
+// - our transaction id is NMI's orderid (sales, refunds, voids)
+// - a decline cascades to the next MID once, WITHOUT the CVV (until the QSA confirms)
+// - NMI rules (duplicate, bad data) and provider errors never cascade
+
+export type PaymentsDeps = { db: Db; vgs: Vgs; env?: NodeJS.ProcessEnv };
+
+const MAX_ATTEMPTS = 2;
+const DEFAULT_NMI_URL = 'https://sandbox.nmi.com/api';
+
+function nmiAccount(
+  mid: Pick<MidChoice, 'providerAccountId' | 'apiBaseUrl' | 'credentialsSecretRef'>,
+  env?: NodeJS.ProcessEnv,
+): NmiAccount {
+  if (!mid.credentialsSecretRef) {
+    throw new AppError('PROVIDER_NOT_CONFIGURED', 500, 'The provider account has no credentials');
+  }
+  return {
+    providerAccountId: mid.providerAccountId,
+    apiBaseUrl: mid.apiBaseUrl ?? DEFAULT_NMI_URL,
+    securityKey: resolveSecret(mid.credentialsSecretRef, env),
+  };
+}
+
+function resultColumns(result: NmiResult): TransactionResult {
+  return {
+    status: result.status,
+    failure_source: result.failureSource,
+    decline_code: result.declineCode,
+    raw_response_code: result.rawResponseCode,
+    raw_response_text: result.rawResponseText,
+    provider_txn_id: result.providerTxnId,
+    auth_code: result.authCode,
+    avs_result_raw: result.avsResultRaw,
+    cvv_result_raw: result.cvvResultRaw,
+    cvv_check: result.cvvCheck,
+    amount_authorized: null,
+    provider_data: JSON.stringify(result.providerData),
+    processed_at: new Date(),
+    resolved_by: 'sync',
+  };
+}
+
+const UNKNOWN_RESULT: TransactionResult = {
+  status: 'unknown',
+  failure_source: null,
+  decline_code: null,
+  raw_response_code: null,
+  raw_response_text: null,
+  provider_txn_id: null,
+  auth_code: null,
+  avs_result_raw: null,
+  cvv_result_raw: null,
+  cvv_check: null,
+  amount_authorized: null,
+  provider_data: '{}',
+  processed_at: null,
+  resolved_by: null,
+};
+
+// POST /v1/orders. Returns 201 when the result is known, 202 when it isn't (never charge again).
+export async function createOrder(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  body: CreateOrderBody,
+): Promise<{ httpStatus: 201 | 202; order: OrderResponse }> {
+  const { db, vgs } = deps;
+  const item = body.items[0];
+  if (!item) {
+    throw new AppError('VALIDATION_FAILED', 400, 'One item is required');
+  }
+  const plan = await withClient(db, ctx.clientId, (tx) =>
+    planOrderInTx(tx, body.campaign_id, item.offer_id),
+  );
+  if (plan.currency !== body.currency) {
+    throw new AppError('CURRENCY_MISMATCH', 400, `This campaign charges in ${plan.currency}`, {
+      field: 'currency',
+    });
+  }
+
+  // Card details from VGS (BIN, last 4, brand, fingerprint), before anything is written
+  const card = body.payment.card;
+  const details = await vgs.cardDetails(db, ctx, {
+    panAlias: card.number,
+    expMonth: card.exp_month,
+    expYear: card.exp_year,
+  });
+
+  const subtotal = plan.unitPriceAmount * item.quantity;
+  const orderId = uuidv7();
+  const created = await withClient(db, ctx.clientId, async (tx) => {
+    const customer = await upsertCustomerForOrderInTx(tx, ctx, {
+      email: body.customer.email,
+      firstName: body.customer.first_name,
+      lastName: body.customer.last_name,
+      phone: body.customer.phone ?? null,
+      billing: body.billing_address,
+    });
+    const paymentMethod = await attachCardInTx(tx, ctx, {
+      customerId: customer.customerId,
+      billingAddressId: customer.billingAddressId,
+      card: details,
+      expMonth: card.exp_month,
+      expYear: card.exp_year,
+      hasCvv: card.cvv !== undefined,
+    });
+    const orderItemId = uuidv7();
+    await insertOrder(tx, {
+      client_id: ctx.clientId,
+      id: orderId,
+      order_no: await nextOrderNo(tx, ctx.clientId),
+      client_order_ref: body.client_order_ref ?? null,
+      order_type: plan.offerKind === 'one_time' ? 'straight_sale' : 'subscription_initial',
+      customer_id: customer.customerId,
+      campaign_id: plan.campaignId,
+      root_order_id: orderId,
+      affiliate_ref_raw: body.attribution?.affiliate_ref ?? null,
+      sub_id_raw: body.attribution?.sub_id ?? null,
+      click_id: body.attribution?.click_id ?? null,
+      landing_url: body.context?.landing_url ?? null,
+      ip: body.context?.ip ?? null,
+      user_agent: body.context?.user_agent ?? null,
+      billing_address_id: customer.billingAddressId,
+      billing_address_snapshot: JSON.stringify(customer.billingSnapshot),
+      currency: plan.currency,
+      subtotal_amount: subtotal,
+      total_amount: subtotal,
+      created_by_api_key_id: ctx.actor.type === 'api_key' ? ctx.actor.id : null,
+      created_by_user_id: ctx.actor.type === 'user' ? ctx.actor.id : null,
+    });
+    await insertOrderItem(tx, {
+      client_id: ctx.clientId,
+      id: orderItemId,
+      order_id: orderId,
+      campaign_offer_id: plan.campaignOfferId,
+      offer_id: plan.offerId,
+      offer_cycle_id: plan.offerCycleId,
+      product_id: plan.productId,
+      role: 'main',
+      position: 0,
+      quantity: item.quantity,
+      unit_price_amount: plan.unitPriceAmount,
+      total_amount: subtotal,
+      currency: plan.currency,
+    });
+    await writeEvent(tx, ctx, {
+      eventType: 'order.created',
+      entityType: 'order',
+      entityId: orderId,
+      orderId,
+      customerId: customer.customerId,
+      payload: { total_amount: subtotal, currency: plan.currency },
+    });
+    return { customer, paymentMethod, orderItemId };
+  });
+
+  if (plan.mids.length === 0) {
+    await withClient(db, ctx.clientId, async (tx) => {
+      await setOrderStatus(tx, orderId, 'failed');
+      await writeEvent(tx, ctx, {
+        eventType: 'order.failed',
+        entityType: 'order',
+        entityId: orderId,
+        orderId,
+        payload: { reason: 'no_mid' },
+      });
+    });
+    ctx.log.error(
+      { orderId, campaignId: plan.campaignId },
+      'order failed: campaign has no active MID',
+    );
+    return { httpStatus: 201, order: await getOrder(db, ctx, orderId) };
+  }
+
+  const outcome = await chargeWithCascade(deps, ctx, {
+    orderId,
+    orderItemId: created.orderItemId,
+    customerId: created.customer.customerId,
+    amount: subtotal,
+    currency: plan.currency,
+    mids: plan.mids,
+    card: created.paymentMethod,
+    panAlias: card.number,
+    cvvAlias: card.cvv ?? null,
+    expMonth: card.exp_month,
+    expYear: card.exp_year,
+    body,
+  });
+  return { httpStatus: outcome === 'unknown' ? 202 : 201, order: await getOrder(db, ctx, orderId) };
+}
+
+async function chargeWithCascade(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  input: {
+    orderId: string;
+    orderItemId: string;
+    customerId: string;
+    amount: number;
+    currency: string;
+    mids: MidChoice[];
+    card: CardOnCustomer;
+    panAlias: string;
+    cvvAlias: string | null;
+    expMonth: number;
+    expYear: number;
+    body: CreateOrderBody;
+  },
+): Promise<'approved' | 'declined' | 'failed' | 'unknown'> {
+  const { db, vgs } = deps;
+  let rootId: string | null = null;
+  let previousId: string | null = null;
+  let last: 'approved' | 'declined' | 'failed' | 'unknown' = 'failed';
+
+  for (const [index, mid] of input.mids.slice(0, MAX_ATTEMPTS).entries()) {
+    const attemptNo = index + 1;
+    const transactionId = uuidv7();
+    rootId ??= transactionId;
+    const cvvUsable =
+      attemptNo === 1 &&
+      input.cvvAlias !== null &&
+      input.card.cvvExpiresAt !== null &&
+      input.card.cvvExpiresAt.getTime() > Date.now();
+
+    // 1. the charge row and the idempotency checkpoint commit before anything is sent
+    await withClient(db, ctx.clientId, async (tx) => {
+      await insertTransaction(tx, {
+        client_id: ctx.clientId,
+        id: transactionId,
+        order_id: input.orderId,
+        order_item_id: input.orderItemId,
+        transaction_type: 'sale',
+        charge_role: 'initial',
+        root_transaction_id: rootId ?? transactionId,
+        retry_of_transaction_id: previousId,
+        attempt_no: attemptNo,
+        retry_kind: attemptNo > 1 ? 'cascade' : null,
+        payment_method_id: input.card.paymentMethodId,
+        payment_method_token_id: input.card.tokenId,
+        provider_account_id: mid.providerAccountId,
+        mid_id: mid.midId,
+        amount: input.amount,
+        currency: input.currency,
+        initiated_by: 'customer',
+        cof_type: 'cit_first_store',
+        is_cvv_sent: cvvUsable,
+        source: 'api',
+        card_bin: input.card.bin,
+        card_last4: input.card.last4,
+        card_brand: input.card.brand,
+        descriptor_sent: mid.descriptor,
+        idempotency_key: ctx.idempotencyKey ?? null,
+        actor_api_key_id: ctx.actor.type === 'api_key' ? ctx.actor.id : null,
+        actor_user_id: ctx.actor.type === 'user' ? ctx.actor.id : null,
+      });
+      await markChargeSent(tx, ctx, transactionId);
+    });
+
+    // 2. send it
+    let result: NmiResult;
+    try {
+      result = await nmiSale(
+        db,
+        ctx,
+        nmiAccount(mid, deps.env),
+        {
+          transactionId,
+          processorId: mid.processorId,
+          amount: input.amount,
+          currency: input.currency,
+          panAlias: input.panAlias,
+          cvvAlias: cvvUsable ? input.cvvAlias : null,
+          expMonth: input.expMonth,
+          expYear: input.expYear,
+          billing: {
+            firstName: input.body.customer.first_name,
+            lastName: input.body.customer.last_name,
+            line1: input.body.billing_address.line1,
+            line2: input.body.billing_address.line2 ?? null,
+            city: input.body.billing_address.city,
+            region: input.body.billing_address.region ?? null,
+            postalCode: input.body.billing_address.postal_code,
+            country: input.body.billing_address.country,
+            phone: input.body.customer.phone ?? null,
+          },
+          ip: input.body.context?.ip ?? null,
+          initiatedBy: 'customer',
+          storedCredential: 'stored',
+          initialProviderTxnId: null,
+        },
+        vgs.outbound,
+      );
+    } catch (error) {
+      if (!(error instanceof ProviderCallError)) {
+        throw error;
+      }
+      // 3a. no answer: unknown. Never sent again; resolved by a status query (the resolver).
+      await withClient(db, ctx.clientId, async (tx) => {
+        await resolveTransaction(tx, transactionId, UNKNOWN_RESULT);
+        await writeEvent(tx, ctx, {
+          eventType: 'transaction.unknown',
+          entityType: 'transaction',
+          entityId: transactionId,
+          orderId: input.orderId,
+          payload: { outbound_request_id: error.outboundRequestId },
+        });
+      });
+      ctx.log.warn({ orderId: input.orderId, transactionId }, 'charge result unknown');
+      return 'unknown';
+    }
+
+    // 3b. record the answer
+    last = result.status;
+    await withClient(db, ctx.clientId, async (tx) => {
+      await resolveTransaction(tx, transactionId, resultColumns(result));
+      await writeEvent(tx, ctx, {
+        eventType: `transaction.${result.status}`,
+        entityType: 'transaction',
+        entityId: transactionId,
+        orderId: input.orderId,
+        customerId: input.customerId,
+        payload: { amount: input.amount, attempt_no: attemptNo, decline_code: result.declineCode },
+      });
+      if (result.status === 'approved') {
+        await setOrderStatus(tx, input.orderId, 'approved');
+        await setItemsStatus(tx, input.orderId, 'paid');
+        await markCardOnFileInTx(tx, input.card.paymentMethodId);
+        await writeEvent(tx, ctx, {
+          eventType: 'order.approved',
+          entityType: 'order',
+          entityId: input.orderId,
+          orderId: input.orderId,
+          customerId: input.customerId,
+        });
+      }
+    });
+    ctx.log.info(
+      { orderId: input.orderId, transactionId, attemptNo, status: result.status },
+      'charge answered',
+    );
+    if (result.status !== 'declined') {
+      break;
+    }
+    previousId = transactionId;
+  }
+
+  if (last === 'declined' || last === 'failed') {
+    await withClient(db, ctx.clientId, async (tx) => {
+      await setOrderStatus(tx, input.orderId, last);
+      await setItemsStatus(tx, input.orderId, 'failed');
+      await writeEvent(tx, ctx, {
+        eventType: `order.${last}`,
+        entityType: 'order',
+        entityId: input.orderId,
+        orderId: input.orderId,
+        customerId: input.customerId,
+      });
+    });
+  }
+  return last;
+}
+
+export async function getOrder(db: Db, ctx: Ctx, id: string): Promise<OrderResponse> {
+  return withClient(db, ctx.clientId, async (tx) => {
+    const order = await findOrder(tx, id);
+    if (!order) {
+      throw new AppError('ORDER_NOT_FOUND', 404, 'Order not found');
+    }
+    const [items, transactions, customers] = await Promise.all([
+      findOrderItems(tx, id),
+      findTransactions(tx, [id]),
+      customersInTx(tx, [order.customer_id]),
+    ]);
+    const cards = await paymentMethodsInTx(
+      tx,
+      transactions.flatMap((t) => (t.payment_method_id ? [t.payment_method_id] : [])),
+    );
+    const sales = transactions.filter((t) => t.transaction_type === 'sale');
+    const lastSale = sales.at(-1);
+    const card = lastSale?.payment_method_id ? cards.get(lastSale.payment_method_id) : undefined;
+    const customer = customers.get(order.customer_id);
+    if (!customer) {
+      throw new Error('order without customer');
+    }
+    const refunded = new Map<string, number>();
+    for (const t of transactions) {
+      if (
+        t.parent_transaction_id &&
+        (t.transaction_type === 'refund' || t.transaction_type === 'void') &&
+        !['declined', 'failed', 'cancelled'].includes(t.status)
+      ) {
+        refunded.set(
+          t.parent_transaction_id,
+          (refunded.get(t.parent_transaction_id) ?? 0) + t.amount,
+        );
+      }
+    }
+    const money = (amount: number) => fromMinorUnits(amount, order.currency);
+    return {
+      object: 'order',
+      id: toPublicId('order', order.id),
+      order_no: order.order_no,
+      client_order_ref: order.client_order_ref,
+      status: order.status as OrderResponse['status'],
+      currency: order.currency,
+      campaign_id: toPublicId('campaign', order.campaign_id),
+      subtotal_amount: money(order.subtotal_amount),
+      shipping_amount: money(order.shipping_amount),
+      tax_amount: money(order.tax_amount),
+      total_amount: money(order.total_amount),
+      customer: {
+        id: customer.id,
+        customer_no: customer.customer_no,
+        email: customer.email,
+        first_name: customer.first_name,
+        last_name: customer.last_name,
+      },
+      payment_method: card
+        ? {
+            id: card.id,
+            display_label: card.display_label,
+            brand: card.brand,
+            last4: card.last4,
+            exp_month: card.exp_month,
+            exp_year: card.exp_year,
+          }
+        : null,
+      billing_address: order.billing_address_snapshot as Record<string, string | null> | null,
+      items: items.map((i) => ({
+        id: toPublicId('order_item', i.id),
+        offer_id: toPublicId('offer', i.offer_id),
+        product_name: i.product_name,
+        role: i.role as 'main' | 'upsell',
+        status: i.status,
+        quantity: i.quantity,
+        total_amount: money(i.total_amount),
+      })),
+      transactions: transactions.map((t): TransactionResponse => ({
+        object: 'transaction',
+        id: toPublicId('transaction', t.id),
+        type: t.transaction_type as TransactionResponse['type'],
+        status: t.status as TransactionResponse['status'],
+        amount: money(t.amount),
+        currency: t.currency,
+        attempt_no: t.attempt_no,
+        retry_kind: t.retry_kind,
+        parent_transaction_id: t.parent_transaction_id
+          ? toPublicId('transaction', t.parent_transaction_id)
+          : null,
+        decline_code: t.decline_code,
+        customer_message: t.customer_message,
+        response_text: t.raw_response_text,
+        auth_code: t.auth_code,
+        avs: t.avs_result_raw,
+        cvv: t.cvv_result_raw,
+        cvv_sent: t.is_cvv_sent,
+        descriptor: t.descriptor_sent,
+        refundable_amount:
+          t.transaction_type === 'sale' && t.status === 'approved'
+            ? money(t.amount - (refunded.get(t.id) ?? 0))
+            : null,
+        reason_code: t.reason_code,
+        created_at: t.created_at.toISOString(),
+      })),
+      can_retry: order.status === 'declined',
+      needs_new_card: order.status === 'declined' && lastSale?.decline_code === 'invalid_card_data',
+      placed_at: order.placed_at.toISOString(),
+    };
+  });
+}
+
+export async function listOrders(
+  db: Db,
+  ctx: Ctx,
+  query: ListOrdersQuery,
+): Promise<OrderSummaryResponse[]> {
+  return withClient(db, ctx.clientId, async (tx) => {
+    const rows = await searchOrders(tx, {
+      customerId: query.customer_id,
+      status: query.status,
+      q: query.q,
+      limit: query.limit,
+    });
+    const ids = rows.map((r) => r.id);
+    const [customers, orderCards] = await Promise.all([
+      customersInTx(
+        tx,
+        rows.map((r) => r.customer_id),
+      ),
+      findOrderPaymentMethods(tx, ids),
+    ]);
+    const cardIdByOrder = new Map(orderCards.map((c) => [c.order_id, c.payment_method_id]));
+    const cards = await paymentMethodsInTx(
+      tx,
+      orderCards.flatMap((c) => (c.payment_method_id ? [c.payment_method_id] : [])),
+    );
+    return rows.map((row) => {
+      const customer = customers.get(row.customer_id);
+      const cardId = cardIdByOrder.get(row.id);
+      const card = cardId ? cards.get(cardId) : undefined;
+      return {
+        object: 'order' as const,
+        id: toPublicId('order', row.id),
+        order_no: row.order_no,
+        client_order_ref: row.client_order_ref,
+        status: row.status as OrderSummaryResponse['status'],
+        currency: row.currency,
+        total_amount: fromMinorUnits(row.total_amount, row.currency),
+        customer: {
+          id: toPublicId('customer', row.customer_id),
+          customer_no: customer?.customer_no ?? '',
+          email: customer?.email ?? '',
+          first_name: customer?.first_name ?? null,
+          last_name: customer?.last_name ?? null,
+        },
+        payment_method: card
+          ? {
+              id: card.id,
+              display_label: card.display_label,
+              brand: card.brand,
+              last4: card.last4,
+              exp_month: card.exp_month,
+              exp_year: card.exp_year,
+            }
+          : null,
+        placed_at: row.placed_at.toISOString(),
+      };
+    });
+  });
+}
+
+type AdjustKind = 'refund' | 'void';
+
+async function startAdjustment(
+  tx: Tx,
+  ctx: Ctx,
+  kind: AdjustKind,
+  saleId: string,
+  reasonCode: string,
+  requestedAmount: string | undefined,
+) {
+  const sale = await findTransaction(tx, saleId);
+  if (sale?.transaction_type !== 'sale') {
+    throw new AppError('TRANSACTION_NOT_FOUND', 404, 'Sale not found');
+  }
+  if (sale.status !== 'approved' || !sale.provider_txn_id) {
+    throw new AppError('NOT_REFUNDABLE', 409, 'Only an approved sale can be refunded or voided');
+  }
+  const reason = await findReasonCode(tx, kind, reasonCode);
+  if (!reason) {
+    throw new AppError('REASON_CODE_NOT_FOUND', 400, `Unknown ${kind} reason "${reasonCode}"`, {
+      field: 'reason_code',
+    });
+  }
+  const remaining = sale.amount - (await sumRefunded(tx, saleId));
+  let amount = remaining;
+  if (kind === 'void') {
+    if (remaining !== sale.amount) {
+      throw new AppError(
+        'NOT_VOIDABLE',
+        409,
+        'This sale was already voided or refunded (fully or in part), so it cannot be voided',
+      );
+    }
+  } else if (requestedAmount !== undefined) {
+    amount = toMinorUnits(requestedAmount, sale.currency);
+  }
+  if (amount <= 0 || amount > remaining) {
+    throw new AppError(
+      'REFUND_EXCEEDS_SALE',
+      409,
+      `At most ${fromMinorUnits(remaining, sale.currency)} can still be refunded`,
+      { field: 'amount' },
+    );
+  }
+  const id = uuidv7();
+  await insertTransaction(tx, {
+    client_id: ctx.clientId,
+    id,
+    order_id: sale.order_id,
+    order_item_id: sale.order_item_id,
+    transaction_type: kind,
+    root_transaction_id: id,
+    parent_transaction_id: sale.id,
+    reason_code_id: reason.id,
+    payment_method_id: sale.payment_method_id,
+    payment_method_token_id: sale.payment_method_token_id,
+    provider_account_id: sale.provider_account_id,
+    mid_id: sale.mid_id,
+    amount,
+    currency: sale.currency,
+    initiated_by: 'merchant',
+    source: ctx.actor.type === 'user' ? 'agent' : 'api',
+    idempotency_key: ctx.idempotencyKey ?? null,
+    actor_api_key_id: ctx.actor.type === 'api_key' ? ctx.actor.id : null,
+    actor_user_id: ctx.actor.type === 'user' ? ctx.actor.id : null,
+  });
+  await markChargeSent(tx, ctx, id);
+  return { id, sale, amount, remainingAfter: remaining - amount };
+}
+
+// POST /v1/transactions/{id}/refund and /void. A refund or void is its own transaction row,
+// sent to NMI with its own id as orderid.
+export async function adjustSale(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  kind: AdjustKind,
+  saleId: string,
+  body: RefundBody | VoidBody,
+): Promise<{ httpStatus: 201 | 202; order: OrderResponse }> {
+  const { db } = deps;
+  const started = await withClient(db, ctx.clientId, (tx) =>
+    startAdjustment(
+      tx,
+      ctx,
+      kind,
+      saleId,
+      body.reason_code,
+      'amount' in body ? body.amount : undefined,
+    ),
+  );
+  const account = await withClient(db, ctx.clientId, (tx) =>
+    providerAccountInTx(tx, started.sale.provider_account_id),
+  );
+  const nmi = nmiAccount(
+    {
+      providerAccountId: account.id,
+      apiBaseUrl: account.api_base_url,
+      credentialsSecretRef: account.credentials_secret_ref,
+    },
+    deps.env,
+  );
+  const saleProviderTxnId = started.sale.provider_txn_id ?? '';
+
+  let result: NmiResult;
+  try {
+    result =
+      kind === 'refund'
+        ? await nmiRefund(db, ctx, nmi, {
+            transactionId: started.id,
+            saleProviderTxnId,
+            amount: started.amount,
+            currency: started.sale.currency,
+          })
+        : await nmiVoid(db, ctx, nmi, { transactionId: started.id, saleProviderTxnId });
+  } catch (error) {
+    if (!(error instanceof ProviderCallError)) {
+      throw error;
+    }
+    // no answer: unknown, never re-sent; it still counts against the refund cap
+    await withClient(db, ctx.clientId, async (tx) => {
+      await resolveTransaction(tx, started.id, UNKNOWN_RESULT);
+      await writeEvent(tx, ctx, {
+        eventType: 'transaction.unknown',
+        entityType: 'transaction',
+        entityId: started.id,
+        orderId: started.sale.order_id,
+        reasonCode: body.reason_code,
+        payload: {
+          kind,
+          amount: started.amount,
+          sale_id: saleId,
+          outbound_request_id: error.outboundRequestId,
+        },
+      });
+    });
+    ctx.log.warn({ transactionId: started.id, kind }, `${kind} result unknown`);
+    return { httpStatus: 202, order: await getOrder(db, ctx, started.sale.order_id) };
+  }
+
+  await withClient(db, ctx.clientId, async (tx) => {
+    await resolveTransaction(tx, started.id, resultColumns(result));
+    await writeEvent(tx, ctx, {
+      eventType: `${kind}.${result.status}`,
+      entityType: 'transaction',
+      entityId: started.id,
+      orderId: started.sale.order_id,
+      reasonCode: body.reason_code,
+      payload: { amount: started.amount, sale_id: saleId, note: body.note ?? null },
+    });
+    if (result.status === 'approved') {
+      const orderStatus =
+        kind === 'void'
+          ? 'voided'
+          : started.remainingAfter === 0
+            ? 'refunded'
+            : 'partially_refunded';
+      await setOrderStatus(tx, started.sale.order_id, orderStatus);
+      if (orderStatus !== 'partially_refunded') {
+        await setItemsStatus(tx, started.sale.order_id, kind === 'void' ? 'cancelled' : 'refunded');
+      }
+    }
+  });
+  ctx.log.info({ transactionId: started.id, kind, status: result.status }, `${kind} answered`);
+  if (result.status !== 'approved') {
+    throw new AppError(
+      kind === 'refund' ? 'REFUND_FAILED' : 'VOID_FAILED',
+      409,
+      result.rawResponseText ?? `NMI did not accept the ${kind}`,
+    );
+  }
+  return { httpStatus: 201, order: await getOrder(db, ctx, started.sale.order_id) };
+}

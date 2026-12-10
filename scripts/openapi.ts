@@ -1,5 +1,8 @@
 // Importing the routers registers their paths in the OpenAPI registry.
+import '../src/modules/catalog/router.js';
+import '../src/modules/customers/router.js';
 import '../src/modules/notes/router.js';
+import '../src/modules/orders/router.js';
 
 import { writeFileSync } from 'node:fs';
 

@@ -2,6 +2,7 @@ import type { Ctx } from '../../platform/context.js';
 import { type Db, withClient } from '../../platform/db.js';
 import { writeEvent } from '../../platform/events.js';
 import { uuidv7 } from '../../platform/ids.js';
+import { toPublicId } from '../../platform/public-id.js';
 import { insert__Singular__ } from './repo.js';
 import type { Create__Singular__Body, __Singular__Response } from './schemas.js';
 
@@ -16,5 +17,5 @@ export async function create__Singular__(
     await insert__Singular__(tx, { client_id: ctx.clientId, id, input });
     await writeEvent(tx, ctx, { eventType: '__singular__.created', entityType: '__singular__', entityId: id });
   });
-  return { object: '__singular__', id, created_at: new Date().toISOString() };
+  return { object: '__singular__', id: toPublicId('__singular__', id), created_at: new Date().toISOString() };
 }

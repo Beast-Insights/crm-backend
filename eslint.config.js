@@ -68,6 +68,11 @@ export default defineConfig(
               ],
               message: "Import another module's service.ts, never its repo.ts or workflows.ts.",
             },
+            {
+              group: ['undici'],
+              importNames: ['fetch', 'request'],
+              message: 'Call outside services with callProvider (src/platform/provider-http.ts).',
+            },
           ],
         },
       ],
@@ -86,6 +91,11 @@ export default defineConfig(
         },
       ],
     },
+  },
+  {
+    // the one file allowed to send HTTP requests to outside services
+    files: ['src/platform/provider-http.ts'],
+    rules: { 'no-restricted-imports': 'off' },
   },
   {
     // tests read untyped HTTP response bodies (supertest)

@@ -4,10 +4,13 @@
  */
 
 import type { ColumnType } from "kysely";
+import type { IPostgresInterval } from "postgres-interval";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
+
+export type Interval = ColumnType<IPostgresInterval, IPostgresInterval | number | string, IPostgresInterval | number | string>;
 
 export type Json = JsonValue;
 
@@ -20,6 +23,8 @@ export type JsonObject = {
 export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
+
+export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
@@ -37,6 +42,7 @@ export interface AccessApiKeys {
   kind: Generated<string>;
   last_used_at: Timestamp | null;
   name: string;
+  provider_code: string | null;
   rate_limit_per_minute: number | null;
   revoked_at: Timestamp | null;
   scopes: Generated<string[]>;
@@ -57,6 +63,319 @@ export interface AccessClients {
   updated_at: Generated<Timestamp>;
 }
 
+export interface AccessSourceAccounts {
+  attribution_map: Generated<Json>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  credentials_secret_ref: string | null;
+  deactivated_at: Timestamp | null;
+  external_account_ref: string | null;
+  id: string;
+  is_fed_to_beast: Generated<boolean>;
+  last_synced_at: Timestamp | null;
+  mode: string;
+  money_format: string;
+  name: string;
+  provider_code: string;
+  source_timezone: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface AccessUserInvites {
+  accepted_at: Timestamp | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: string;
+  token_hash: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
+export interface AccessUserMfaMethods {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  destination_masked: string | null;
+  id: string;
+  is_default: Generated<boolean>;
+  method: string;
+  secret_ref: string | null;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  verified_at: Timestamp | null;
+}
+
+export interface AccessUsers {
+  auth_subject: string | null;
+  beast_user_id: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  email: string;
+  full_name: string;
+  id: string;
+  last_login_at: Timestamp | null;
+  password_hash: string | null;
+  role: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface AccessUserSessions {
+  auth_source: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: string;
+  ip: string | null;
+  last_seen_at: Generated<Timestamp>;
+  mfa_verified_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+  updated_at: Generated<Timestamp>;
+  user_agent: string | null;
+  user_id: string;
+}
+
+export interface CatalogCampaignMids {
+  campaign_id: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  mid_id: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CatalogCampaignOffers {
+  campaign_id: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  offer_id: string;
+  position: number;
+  role: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CatalogCampaigns {
+  campaign_no: number;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  deactivated_at: Timestamp | null;
+  extras: Generated<Json>;
+  id: string;
+  name: string;
+  status: Generated<string>;
+  traffic_tag: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface CatalogOfferCycles {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  cycle_no: number;
+  days_to_next: number | null;
+  id: string;
+  is_repeating: Generated<boolean>;
+  is_shippable: Generated<boolean>;
+  is_trial: Generated<boolean>;
+  offer_id: string;
+  price_amount: number;
+  product_id: string;
+  shipment_count: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CatalogOffers {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  id: string;
+  name: string;
+  offer_kind: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface CatalogProducts {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  deactivated_at: Timestamp | null;
+  default_price_amount: number;
+  extras: Generated<Json>;
+  fulfillment_sku: string | null;
+  id: string;
+  is_shippable: Generated<boolean>;
+  name: string;
+  product_no: number;
+  sku: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  weight_grams: number | null;
+}
+
+export interface CatalogSiteDomains {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  hostname: string;
+  id: string;
+  is_primary: Generated<boolean>;
+  site_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CatalogSiteMids {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  mid_id: string;
+  site_id: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CatalogSites {
+  brand_name: string | null;
+  cancel_url: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  default_campaign_id: string;
+  extras: Generated<Json>;
+  id: string;
+  name: string;
+  network_offer_ref: string | null;
+  site_no: number;
+  status: Generated<string>;
+  support_email: string | null;
+  support_phone: string | null;
+  terms_url: string | null;
+  traffic_tag: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface CrmAddresses {
+  address_type: string;
+  city: string;
+  client_id: number;
+  country_code: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  deactivated_at: Timestamp | null;
+  id: string;
+  is_default: Generated<boolean>;
+  line1: string;
+  line2: string | null;
+  postal_code: string;
+  region: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmAffiliates {
+  client_id: number;
+  cpa_amount: number | null;
+  created_at: Generated<Timestamp>;
+  currency: string | null;
+  deactivated_at: Timestamp | null;
+  external_ref: string;
+  extras: Generated<Json>;
+  id: string;
+  name: string;
+  network_affiliate_ref: string | null;
+  network_code: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface CrmAffiliateSites {
+  affiliate_id: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  is_exclusive: Generated<boolean>;
+  site_id: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmAffiliateSubs {
+  affiliate_id: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  name: string | null;
+  status: Generated<string>;
+  sub_code: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmBlocklistEntries {
+  action: Generated<string>;
+  applies_to: Generated<string[]>;
+  bin_from: string | null;
+  bin_to: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  created_by_api_key_id: string | null;
+  created_by_user_id: string | null;
+  customer_id: string | null;
+  deactivate_reason: string | null;
+  deactivated_at: Timestamp | null;
+  fingerprint_scope: string | null;
+  id: string;
+  ip_range: string | null;
+  is_cancel_subscriptions: Generated<boolean>;
+  match_type: string;
+  reason_code_id: string;
+  scope_id: string | null;
+  scope_type: Generated<string>;
+  source: string;
+  source_alert_id: string | null;
+  source_dispute_id: string | null;
+  source_order_id: string | null;
+  updated_at: Generated<Timestamp>;
+  value_normalized: string | null;
+  version: Generated<number>;
+}
+
+export interface CrmCustomers {
+  block_reason_code_id: string | null;
+  blocked_at: Timestamp | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  customer_no: string;
+  deactivated_at: Timestamp | null;
+  email: string;
+  extras: Generated<Json>;
+  first_name: string | null;
+  id: string;
+  import_record_id: string | null;
+  last_name: string | null;
+  merged_into_customer_id: string | null;
+  origin: Generated<string>;
+  phone: string | null;
+  phone_raw: string | null;
+  source_account_id: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface CrmNotes {
   author_api_key_id: string | null;
   author_user_id: string | null;
@@ -66,6 +385,353 @@ export interface CrmNotes {
   entity_id: string;
   entity_type: string;
   id: string;
+}
+
+export interface CrmPaymentMethods {
+  billing_address_id: string | null;
+  bin: string | null;
+  brand: string | null;
+  client_id: number;
+  cof_status: Generated<string>;
+  country: string | null;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  cvv_expires_at: Timestamp | null;
+  deactivated_at: Timestamp | null;
+  details: Generated<Json>;
+  display_label: string;
+  exp_month: number | null;
+  exp_year: number | null;
+  fingerprint: string | null;
+  fingerprint_scope: string | null;
+  funding: string | null;
+  holder_name: string | null;
+  id: string;
+  is_account_updater_enrolled: Generated<boolean>;
+  issuer_country: string | null;
+  issuer_name: string | null;
+  last4: string | null;
+  method_family: string;
+  method_type: string;
+  par: string | null;
+  replaced_by_payment_method_id: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface CrmPaymentMethodTokens {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp | null;
+  id: string;
+  last_used_at: Timestamp | null;
+  network_token_requestor_ref: string | null;
+  payment_method_id: string;
+  provider_account_id: string | null;
+  provider_code: string;
+  revoked_at: Timestamp | null;
+  status: Generated<string>;
+  token: string;
+  token_kind: string;
+  token_scope: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmPostbackConfigs {
+  adv_event_ref: string | null;
+  affiliate_id: string | null;
+  body_template: string | null;
+  campaign_id: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  delay: Interval | null;
+  event_type: string;
+  id: string;
+  is_fire_on_prepaid: Generated<boolean>;
+  is_fire_on_retry_approval: Generated<boolean>;
+  method: Generated<string>;
+  offer_id: string | null;
+  secret_ref: string | null;
+  site_id: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  url_template: string;
+  version: Generated<number>;
+}
+
+export interface CrmProspects {
+  address: Generated<Json>;
+  affiliate_id: string | null;
+  affiliate_sub_id: string | null;
+  campaign_id: string;
+  click_id: string | null;
+  client_id: number;
+  converted_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  email: string | null;
+  extras: Generated<Json>;
+  first_name: string | null;
+  id: string;
+  ip: string | null;
+  landing_url: string | null;
+  last_name: string | null;
+  phone: string | null;
+  site_id: string | null;
+  status: Generated<string>;
+  sub_ids: Generated<Json>;
+  updated_at: Generated<Timestamp>;
+  user_agent: string | null;
+  utm: Generated<Json>;
+  version: Generated<number>;
+}
+
+export interface DisputesAlerts {
+  alert_on: Timestamp;
+  alert_source: string;
+  alert_type: string;
+  amount: number;
+  arn: string | null;
+  auth_code: string | null;
+  became_dispute_id: string | null;
+  card_bin: string | null;
+  card_last4: string | null;
+  card_last4_dynamic: string | null;
+  case_type: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  customer_id: string | null;
+  descriptor: string | null;
+  id: string;
+  import_record_id: string | null;
+  is_action_required: Generated<boolean>;
+  is_refunded_by_network: Generated<boolean>;
+  is_subscription_cancelled: Generated<boolean>;
+  match_method: string | null;
+  match_status: Generated<string>;
+  matched_at: Timestamp | null;
+  mid_id: string | null;
+  mid_number_raw: string | null;
+  network_alert_id: string | null;
+  order_id: string | null;
+  origin: Generated<string>;
+  outcome: string | null;
+  outcome_at: Timestamp | null;
+  outcome_raw: string | null;
+  par: string | null;
+  provider_alert_id: string;
+  provider_code: string;
+  provider_txn_ref: string | null;
+  raw_payload: Json;
+  reason_code: string | null;
+  received_at: Timestamp;
+  refund_transaction_id: string | null;
+  respond_by: Timestamp | null;
+  rrn: string | null;
+  source_account_id: string | null;
+  status: Generated<string>;
+  subscription_id: string | null;
+  transaction_id: string | null;
+  txn_amount: number | null;
+  txn_on: Timestamp | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface DisputesDisputes {
+  amount: number;
+  arn: string | null;
+  auth_code: string | null;
+  card_bin: string | null;
+  card_last4: string | null;
+  card_last4_dynamic: string | null;
+  case_type: string;
+  chargeback_on: Timestamp;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  customer_id: string | null;
+  descriptor: string | null;
+  id: string;
+  import_record_id: string | null;
+  is_contestable: Generated<boolean>;
+  is_fraud: Generated<boolean>;
+  match_method: string | null;
+  match_status: Generated<string>;
+  matched_at: Timestamp | null;
+  method_type: Generated<string>;
+  mid_id: string | null;
+  mid_number_raw: string | null;
+  network: string;
+  network_case_id: string | null;
+  order_id: string | null;
+  origin: Generated<string>;
+  outcome_at: Timestamp | null;
+  par: string | null;
+  provider_case_id: string;
+  provider_code: string;
+  provider_txn_ref: string | null;
+  raw_payload: Json;
+  reason_code: string;
+  reason_description: string | null;
+  reason_normalized: string;
+  received_at: Timestamp;
+  response_due_at: Timestamp | null;
+  rrn: string | null;
+  source_account_id: string | null;
+  source_alert_id: string | null;
+  source_tier: string;
+  status: Generated<string>;
+  subscription_id: string | null;
+  transaction_id: string | null;
+  txn_amount: number | null;
+  txn_on: Timestamp | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface DisputesDisputeUpdates {
+  amount: number | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  dispute_id: string;
+  due_at: Timestamp | null;
+  event_type_raw: string;
+  id: string;
+  occurred_at: Timestamp;
+  provider_code: string;
+  provider_event_id: string;
+  raw_payload: Json;
+  reason_code: string | null;
+  stage_to: string | null;
+  status_to: string | null;
+}
+
+export interface MerchantBankAccounts {
+  account_last4: string;
+  bank_name: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  deactivated_at: Timestamp | null;
+  feed_provider_code: string | null;
+  feed_secret_ref: string | null;
+  id: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface MerchantMidExternalIds {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  effective_on: Timestamp;
+  ended_on: Timestamp | null;
+  id: string;
+  id_kind: string;
+  mid_id: string;
+  provider_code: string;
+  updated_at: Generated<Timestamp>;
+  value: string;
+}
+
+export interface MerchantMidFundingTerms {
+  bank_account_id: string;
+  business_day_calendar: Generated<string>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  effective_on: Timestamp;
+  ended_on: Timestamp | null;
+  fee_settlement: string;
+  funding_delay_days: number;
+  grace_days: Generated<number>;
+  id: string;
+  mid_id: string;
+  processor_account_id: string;
+  reserve_cap_amount: number | null;
+  reserve_hold_days: number | null;
+  reserve_rate_bps: number | null;
+  reserve_type: Generated<string>;
+  tolerance_amount: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface MerchantMids {
+  accepted_card_brands: string[] | null;
+  accepted_method_types: Generated<string[]>;
+  acquirer: string | null;
+  alias: string | null;
+  client_id: number;
+  close_reason: string | null;
+  closed_on: Timestamp | null;
+  corp: string | null;
+  created_at: Generated<Timestamp>;
+  deactivated_at: Timestamp | null;
+  descriptor: string;
+  descriptor_phone: string | null;
+  external_ref: string | null;
+  extras: Generated<Json>;
+  gateway_no: number;
+  id: string;
+  mcc: string | null;
+  mid_kind: Generated<string>;
+  mid_number: string | null;
+  name: string;
+  opened_on: Timestamp | null;
+  portal_access_checked_at: Timestamp | null;
+  portal_access_status: string | null;
+  presentment_currencies: Generated<string[]>;
+  processor_platform: string | null;
+  provider_account_id: string;
+  settlement_currency: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface MerchantProcessorAccounts {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  credentials_secret_ref: string | null;
+  deactivated_at: Timestamp | null;
+  external_account_ref: string | null;
+  id: string;
+  ingest_method: string;
+  name: string;
+  portal_timezone: string | null;
+  provider_code: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface MerchantProviderAccounts {
+  adapter_version: string | null;
+  api_base_url: string | null;
+  client_id: number;
+  connector_type: string;
+  created_at: Generated<Timestamp>;
+  credentials_secret_ref: string | null;
+  deactivated_at: Timestamp | null;
+  enabled_method_types: Generated<string[]>;
+  environment: string;
+  external_account_id: string | null;
+  extras: Generated<Json>;
+  id: string;
+  is_legacy: Generated<boolean>;
+  name: string;
+  provider_code: string;
+  settings: Generated<Json>;
+  status: Generated<string>;
+  timezone: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  webhook_secret_ref: string | null;
+  webhook_token: string | null;
 }
 
 export interface PlatformApiRequests {
@@ -89,6 +755,20 @@ export interface PlatformApiRequests {
   response_headers: Json | null;
   route: string | null;
   user_id: string | null;
+}
+
+export interface PlatformBlocklistHits {
+  blocklist_entry_id: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  id: string;
+  order_id: string | null;
+  outcome: string;
+  override_user_id: string | null;
+  prospect_id: string | null;
+  stage: string;
+  subscription_id: string | null;
 }
 
 export interface PlatformEventConsumers {
@@ -118,6 +798,20 @@ export interface PlatformEvents {
   txid: Generated<string>;
 }
 
+export interface PlatformExternalRefs {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  entity_id: string;
+  entity_type: string;
+  external_id: string;
+  external_type: string;
+  first_seen_at: Generated<Timestamp>;
+  id: string;
+  last_payload_sha256: string | null;
+  last_seen_at: Generated<Timestamp>;
+  source_account_id: string;
+}
+
 export interface PlatformIdempotencyKeys {
   api_key_id: string | null;
   client_id: number;
@@ -132,6 +826,67 @@ export interface PlatformIdempotencyKeys {
   response_body: Json | null;
   response_code: number | null;
   updated_at: Generated<Timestamp>;
+}
+
+export interface PlatformIdentityLinks {
+  affiliate_id: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  external_value: string;
+  first_seen_at: Generated<Timestamp>;
+  id: string;
+  last_seen_at: Generated<Timestamp>;
+  namespace: string;
+  order_id: string | null;
+  prospect_id: string | null;
+  source: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PlatformImportBatches {
+  client_id: number;
+  counts: Generated<Json>;
+  created_at: Generated<Timestamp>;
+  created_by_user_id: string | null;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: string;
+  kind: string;
+  source_account_id: string;
+  started_at: Generated<Timestamp>;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  window_from: Timestamp | null;
+  window_to: Timestamp | null;
+}
+
+export interface PlatformImportMappings {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  id: string;
+  map_type: string;
+  source_account_id: string;
+  source_value: string;
+  status: Generated<string>;
+  target: Json;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface PlatformImportRecords {
+  client_id: number;
+  error: string | null;
+  external_id: string;
+  external_type: string;
+  id: string;
+  import_batch_id: string;
+  mapped_entities: Generated<Json>;
+  outcome: string;
+  payload: Json;
+  payload_sha256: string;
+  received_at: Generated<Timestamp>;
+  source_account_id: string;
 }
 
 export interface PlatformInboundMessages {
@@ -186,6 +941,74 @@ export interface PlatformOutboundRequests {
   url: string;
 }
 
+export interface PlatformPostbackAttempts {
+  attempt_no: number;
+  attempted_at: Generated<Timestamp>;
+  client_id: number;
+  error: string | null;
+  http_status: number | null;
+  id: string;
+  latency_ms: number | null;
+  method: string;
+  postback_job_id: string;
+  request_body: string | null;
+  request_headers: Generated<Json>;
+  response_body: string | null;
+  response_headers: Json | null;
+  url: string;
+}
+
+export interface PlatformPostbackJobs {
+  attempt_count: Generated<number>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  dedupe_key: string;
+  event_id: string;
+  event_occurred_at: Timestamp;
+  id: string;
+  next_attempt_at: Timestamp | null;
+  order_id: string | null;
+  postback_config_id: string;
+  prospect_id: string | null;
+  rendered_url_redacted: string;
+  status: Generated<string>;
+  suppress_reason: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PlatformSignalKeys {
+  client_id: number | null;
+  created_at: Generated<Timestamp>;
+  description: string;
+  id: string;
+  is_feed_promoted: Generated<boolean>;
+  is_pii: Generated<boolean>;
+  key: string;
+  source_provider: string | null;
+  status: Generated<string>;
+  unit: string | null;
+  updated_at: Generated<Timestamp>;
+  value_type: string;
+}
+
+export interface PlatformSignals {
+  api_key_id: string | null;
+  client_id: number;
+  client_signal_id: string | null;
+  id: string;
+  identity_namespace: string | null;
+  identity_value: string | null;
+  observed_at: Timestamp;
+  received_at: Generated<Timestamp>;
+  signal_key_id: string;
+  subject_id: string | null;
+  subject_type: string;
+  value_bool: boolean | null;
+  value_json: Json | null;
+  value_num: Numeric | null;
+  value_text: string | null;
+}
+
 export interface PlatformWebhookDeliveries {
   attempt_count: Generated<number>;
   client_id: number;
@@ -231,6 +1054,134 @@ export interface PlatformWebhookEndpoints {
   version: Generated<number>;
 }
 
+export interface PlatformWorkflowRuns {
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  current_step: string | null;
+  dedupe_key: string;
+  entity_id: string;
+  entity_type: string;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: string;
+  input: Generated<Json>;
+  locked_by: string | null;
+  locked_until: Timestamp | null;
+  run_at: Generated<Timestamp>;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  workflow_type: string;
+  workflow_version: Generated<number>;
+}
+
+export interface PlatformWorkflowSteps {
+  attempt_count: Generated<number>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: string;
+  is_money_step: Generated<boolean>;
+  output: Json | null;
+  started_at: Timestamp | null;
+  status: Generated<string>;
+  step_name: string;
+  step_no: number;
+  transaction_id: string | null;
+  updated_at: Generated<Timestamp>;
+  workflow_run_id: string;
+}
+
+export interface ProviderProviderRecordActions {
+  action_at: Timestamp;
+  action_at_raw: string;
+  action_type: string;
+  amount: number;
+  batch_ref: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  fee_amount: number | null;
+  fx_rate: Numeric | null;
+  fx_rate_source: string | null;
+  id: string;
+  issuer_response_code: string | null;
+  issuer_response_text: string | null;
+  net_amount: number | null;
+  provider_record_id: string;
+  raw_response_code: string | null;
+  raw_response_text: string | null;
+  settlement_amount: number | null;
+  settlement_currency: string | null;
+  source: string | null;
+  success: boolean;
+}
+
+export interface ProviderProviderRecords {
+  amount: number;
+  auth_code: string | null;
+  card_bin: string | null;
+  card_last4: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  first_seen_at: Generated<Timestamp>;
+  id: string;
+  last_modified_at: Timestamp;
+  last_modified_at_raw: string;
+  match_status: Generated<string>;
+  mid_id: string | null;
+  mid_ref_raw: string | null;
+  our_ref_sent: string | null;
+  provider_account_id: string;
+  provider_txn_id: string;
+  status_raw: string;
+  transaction_id: string | null;
+  txn_type_raw: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ProviderSettlementBatches {
+  batch_ref: string;
+  by_card_type: Generated<Json>;
+  capture_mode: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  gross_amount: number;
+  id: string;
+  inbound_message_id: string | null;
+  mid_id: string | null;
+  mid_ref_raw: string | null;
+  net_amount: number;
+  provider_account_id: string;
+  provider_code: string;
+  refund_amount: number;
+  settled_on: Timestamp;
+  settlement_amount: number | null;
+  settlement_currency: string | null;
+  source_file_id: string | null;
+  txn_count: number;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ProviderSyncCursors {
+  client_id: number;
+  last_modified_until: Timestamp;
+  last_run_at: Timestamp | null;
+  last_status: string | null;
+  overlap: Generated<Interval>;
+  provider_account_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface RefAdviceCodes {
+  blocks_retry: Generated<boolean>;
+  code: string;
+  description: string;
+  is_active: Generated<boolean>;
+  min_wait: Interval | null;
+}
+
 export interface RefCountries {
   code: string;
   is_active: Generated<boolean>;
@@ -241,6 +1192,124 @@ export interface RefCurrencies {
   code: string;
   is_active: Generated<boolean>;
   minor_units: number;
+  name: string;
+}
+
+export interface RefDeclineCodeMap {
+  advice_code: string | null;
+  code_type: string;
+  decision: string | null;
+  decline_code: string | null;
+  effective_on: Generated<Timestamp>;
+  ended_on: Timestamp | null;
+  failure_source: string | null;
+  flow: string;
+  id: string;
+  is_active: Generated<boolean>;
+  min_wait: Interval | null;
+  network_category: number | null;
+  normalized_value: string | null;
+  provider_code: string;
+  raw_code: string;
+  raw_text: string | null;
+  source_url: string | null;
+  step_up_possible: Generated<boolean>;
+}
+
+export interface RefDeclineCodes {
+  beast_decline_group: string | null;
+  category: string;
+  code: string;
+  customer_message: string | null;
+  default_min_wait: Interval | null;
+  description: string;
+  is_active: Generated<boolean>;
+  is_hard: Generated<boolean>;
+  is_retryable: Generated<boolean>;
+  needs_updated_card: Generated<boolean>;
+  stops_mandate: Generated<boolean>;
+}
+
+export interface RefEventTypes {
+  code: string;
+  description: string;
+  entity_type: string;
+  is_active: Generated<boolean>;
+  version: Generated<number>;
+}
+
+export interface RefMoneyLineTypeMap {
+  client_id: number | null;
+  effective_on: Timestamp;
+  ended_on: Timestamp | null;
+  id: string;
+  is_active: Generated<boolean>;
+  money_line_type: string;
+  provider_code: string;
+  raw_description_pattern: string | null;
+  raw_subtype: string | null;
+  raw_type: string;
+  sign_multiplier: Generated<number>;
+}
+
+export interface RefMoneyLineTypes {
+  balance_effect: string;
+  beast_account_name: string | null;
+  beast_account_type: string;
+  beast_category: string | null;
+  code: string;
+  expected_sign: number;
+  is_active: Generated<boolean>;
+  links_to: string;
+  name: string;
+}
+
+export interface RefOrderTypes {
+  beast_sales_type: string;
+  code: string;
+  is_active: Generated<boolean>;
+  is_subscription: Generated<boolean>;
+  name: string;
+}
+
+export interface RefPaymentMethodFamilies {
+  code: string;
+  is_active: Generated<boolean>;
+  name: string;
+}
+
+export interface RefPaymentMethodTypes {
+  beast_payment_type: string | null;
+  code: string;
+  default_retry_policy: Json | null;
+  details_schema: Generated<Json>;
+  disputes_contestable: Generated<boolean>;
+  family: string;
+  has_disputes: Generated<boolean>;
+  is_active: Generated<boolean>;
+  is_async: Generated<boolean>;
+  is_reusable: Generated<boolean>;
+  name: string;
+  needs_mandate: Generated<boolean>;
+  refund_window: Interval | null;
+  return_window: Interval | null;
+  supports_manual_capture: Generated<boolean>;
+  supports_partial_capture: Generated<boolean>;
+  supports_partial_refund: Generated<boolean>;
+}
+
+export interface RefProviderCurrencyRules {
+  api_exponent: number;
+  currency: string;
+  is_active: Generated<boolean>;
+  provider_code: string;
+  rounding_rule: string | null;
+}
+
+export interface RefProviders {
+  capabilities: Generated<string[]>;
+  code: string;
+  is_active: Generated<boolean>;
   name: string;
 }
 
@@ -255,21 +1324,394 @@ export interface RefReasonCodes {
   updated_at: Generated<Timestamp>;
 }
 
+export interface RefRetryLimits {
+  applies_to_category: string | null;
+  counts: string;
+  effective_on: Timestamp;
+  ended_on: Timestamp | null;
+  id: string;
+  is_active: Generated<boolean>;
+  max_count: number;
+  network: string;
+  scope: string;
+  source_url: string | null;
+  window: Interval;
+}
+
+export interface RefTransactionTypes {
+  code: string;
+  is_active: Generated<boolean>;
+  is_attempt: boolean;
+  moves_money: boolean;
+  name: string;
+  sign: number;
+}
+
+export interface SalesMandates {
+  amount: number;
+  amount_type: string;
+  cancel_url: string | null;
+  client_id: number;
+  confirmation_sent_at: Timestamp | null;
+  consent_captured_at: Timestamp;
+  consent_channel: string;
+  consent_ip: string | null;
+  consent_text_sha256: string;
+  consent_text_version: string;
+  consent_user_agent: string | null;
+  created_at: Generated<Timestamp>;
+  creditor_id: string | null;
+  currency: string;
+  descriptor: string | null;
+  first_full_charge_at: Timestamp | null;
+  id: string;
+  inactive_reason: string | null;
+  interval_days: number;
+  is_stop_all_charges: Generated<boolean>;
+  last_prenotified_at: Timestamp | null;
+  mandate_reference: string | null;
+  mandate_type: string;
+  next_prenotify_due_at: Timestamp | null;
+  payment_method_id: string;
+  prenotify_days: number | null;
+  provider_account_id: string | null;
+  provider_mandate_id: string | null;
+  reminder_due_at: Timestamp | null;
+  reminder_sent_at: Timestamp | null;
+  revoke_source: string | null;
+  revoked_at: Timestamp | null;
+  scheme: string;
+  sequence_type: string | null;
+  signed_at: Timestamp | null;
+  status: Generated<string>;
+  stop_reason_code: string | null;
+  subscription_id: string | null;
+  trial_amount: number | null;
+  trial_days: number | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface SalesOrderCounters {
+  client_id: number;
+  next_order_no: Generated<number>;
+}
+
+export interface SalesOrderItems {
+  campaign_offer_id: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  id: string;
+  offer_cycle_id: string | null;
+  offer_id: string;
+  order_id: string;
+  position: number;
+  product_id: string;
+  quantity: Generated<number>;
+  role: string;
+  status: Generated<string>;
+  subscription_id: string | null;
+  total_amount: number;
+  unit_price_amount: number;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface SalesOrders {
+  affiliate_id: string | null;
+  affiliate_ref_raw: string | null;
+  affiliate_sub_id: string | null;
+  billing_address_id: string | null;
+  billing_address_snapshot: Json | null;
+  campaign_id: string;
+  capture_mode: Generated<string>;
+  click_id: string | null;
+  client_id: number;
+  client_order_ref: string | null;
+  created_at: Generated<Timestamp>;
+  created_by_api_key_id: string | null;
+  created_by_user_id: string | null;
+  currency: string;
+  customer_id: string;
+  cycle_no: number | null;
+  device_id: string | null;
+  extras: Generated<Json>;
+  funnel_ref: string | null;
+  id: string;
+  import_record_id: string | null;
+  ip: string | null;
+  is_excluded_from_reporting: Generated<boolean>;
+  is_fraud: Generated<boolean>;
+  is_test: Generated<boolean>;
+  landing_url: string | null;
+  lineage_source: Generated<string>;
+  order_no: number;
+  order_type: string;
+  origin: Generated<string>;
+  parent_order_id: string | null;
+  placed_at: Generated<Timestamp>;
+  prospect_id: string | null;
+  reject_reason_code_id: string | null;
+  root_order_id: string;
+  shipping_address_id: string | null;
+  shipping_address_snapshot: Json | null;
+  shipping_amount: Generated<number>;
+  site_id: string | null;
+  source_account_id: string | null;
+  status: Generated<string>;
+  sub_id_raw: string | null;
+  sub_ids: Generated<Json>;
+  subscription_id: string | null;
+  subtotal_amount: number;
+  tax_amount: Generated<number>;
+  total_amount: number;
+  traffic_tag: string | null;
+  updated_at: Generated<Timestamp>;
+  user_agent: string | null;
+  utm: Generated<Json>;
+  version: Generated<number>;
+}
+
+export interface SalesPaymentMethodCofAnchors {
+  anchor_type: string;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  established_at: Timestamp;
+  id: string;
+  initial_amount: number;
+  initial_mid_id: string;
+  initial_provider_txn_id: string;
+  initial_transaction_id: string;
+  network_txn_id: string | null;
+  payment_method_id: string;
+  provider_account_id: string;
+  superseded_at: Timestamp | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface SalesRetrySchedules {
+  agent_decision_ref: string | null;
+  attempt_no: number;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  decided_by: string;
+  id: string;
+  order_id: string;
+  reason_code_id: string | null;
+  result_transaction_id: string | null;
+  root_transaction_id: string;
+  run_at: Timestamp;
+  skip_reason: string | null;
+  status: Generated<string>;
+  trigger: string;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface SalesSubscriptions {
+  adopted_at: Timestamp | null;
+  campaign_id: string;
+  cancel_reason_code_id: string | null;
+  cancelled_at: Timestamp | null;
+  cancelled_by: string | null;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  current_cycle_no: Generated<number>;
+  customer_id: string;
+  extras: Generated<Json>;
+  failed_at: Timestamp | null;
+  id: string;
+  import_record_id: string | null;
+  last_mid_id: string | null;
+  mandate_id: string | null;
+  next_amount: number | null;
+  next_bill_at: Timestamp | null;
+  offer_id: string;
+  offer_snapshot: Json;
+  origin: Generated<string>;
+  origin_order_id: string;
+  origin_order_item_id: string;
+  original_next_bill_at: Timestamp | null;
+  pause_reason_code_id: string | null;
+  paused_at: Timestamp | null;
+  paused_until: Timestamp | null;
+  payment_method_id: string;
+  quantity: Generated<number>;
+  site_id: string | null;
+  source_account_id: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface SalesTransactions {
+  actor_api_key_id: string | null;
+  actor_user_id: string | null;
+  advice_code: string | null;
+  amount: number;
+  amount_authorized: number | null;
+  arn: string | null;
+  attempt_no: Generated<number>;
+  auth_code: string | null;
+  avs_postal: string | null;
+  avs_result_raw: string | null;
+  avs_street: string | null;
+  capture_seq: number | null;
+  card_bin: string | null;
+  card_brand: string | null;
+  card_fingerprint: string | null;
+  card_last4: string | null;
+  card_last4_dynamic: string | null;
+  charge_role: string | null;
+  client_id: number;
+  cof_anchor_id: string | null;
+  cof_type: Generated<string>;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  cvv_check: string | null;
+  cvv_result_raw: string | null;
+  decline_code: string | null;
+  descriptor_sent: string | null;
+  eci: string | null;
+  failure_source: string | null;
+  id: string;
+  idempotency_key: string | null;
+  import_record_id: string | null;
+  initial_provider_txn_id_sent: string | null;
+  initiated_by: string;
+  is_cvv_sent: Generated<boolean>;
+  is_network_token: Generated<boolean>;
+  issuer_response_code: string | null;
+  issuer_response_text: string | null;
+  mandate_id: string | null;
+  merchant_advice_code: string | null;
+  method_family: Generated<string>;
+  method_snapshot: Generated<Json>;
+  method_type: Generated<string>;
+  mid_id: string;
+  network_txn_id: string | null;
+  network_txn_id_sent: string | null;
+  network_txn_link_id: string | null;
+  order_id: string;
+  order_item_id: string | null;
+  origin: Generated<string>;
+  par: string | null;
+  parent_transaction_id: string | null;
+  partner_ref: string | null;
+  payment_method_id: string | null;
+  payment_method_token_id: string | null;
+  processed_amount: number | null;
+  processed_at: Timestamp | null;
+  processed_currency: string | null;
+  provider_account_id: string;
+  provider_data: Generated<Json>;
+  provider_txn_id: string | null;
+  provider_txn_ref_2: string | null;
+  raw_response_class: string | null;
+  raw_response_code: string | null;
+  raw_response_text: string | null;
+  reason_code_id: string | null;
+  requested_at: Generated<Timestamp>;
+  resolved_by: string | null;
+  retry_kind: string | null;
+  retry_of_transaction_id: string | null;
+  retry_schedule_id: string | null;
+  root_transaction_id: string;
+  routing_decision_ref: string | null;
+  source: string;
+  source_account_id: string | null;
+  status: Generated<string>;
+  subscription_id: string | null;
+  transaction_type: string;
+  updated_at: Generated<Timestamp>;
+  wallet_type: string | null;
+}
+
 export interface DB {
   "access.api_keys": AccessApiKeys;
   "access.clients": AccessClients;
+  "access.source_accounts": AccessSourceAccounts;
+  "access.user_invites": AccessUserInvites;
+  "access.user_mfa_methods": AccessUserMfaMethods;
+  "access.user_sessions": AccessUserSessions;
+  "access.users": AccessUsers;
+  "catalog.campaign_mids": CatalogCampaignMids;
+  "catalog.campaign_offers": CatalogCampaignOffers;
+  "catalog.campaigns": CatalogCampaigns;
+  "catalog.offer_cycles": CatalogOfferCycles;
+  "catalog.offers": CatalogOffers;
+  "catalog.products": CatalogProducts;
+  "catalog.site_domains": CatalogSiteDomains;
+  "catalog.site_mids": CatalogSiteMids;
+  "catalog.sites": CatalogSites;
+  "crm.addresses": CrmAddresses;
+  "crm.affiliate_sites": CrmAffiliateSites;
+  "crm.affiliate_subs": CrmAffiliateSubs;
+  "crm.affiliates": CrmAffiliates;
+  "crm.blocklist_entries": CrmBlocklistEntries;
+  "crm.customers": CrmCustomers;
   "crm.notes": CrmNotes;
+  "crm.payment_method_tokens": CrmPaymentMethodTokens;
+  "crm.payment_methods": CrmPaymentMethods;
+  "crm.postback_configs": CrmPostbackConfigs;
+  "crm.prospects": CrmProspects;
+  "disputes.alerts": DisputesAlerts;
+  "disputes.dispute_updates": DisputesDisputeUpdates;
+  "disputes.disputes": DisputesDisputes;
+  "merchant.bank_accounts": MerchantBankAccounts;
+  "merchant.mid_external_ids": MerchantMidExternalIds;
+  "merchant.mid_funding_terms": MerchantMidFundingTerms;
+  "merchant.mids": MerchantMids;
+  "merchant.processor_accounts": MerchantProcessorAccounts;
+  "merchant.provider_accounts": MerchantProviderAccounts;
   "platform.api_requests": PlatformApiRequests;
+  "platform.blocklist_hits": PlatformBlocklistHits;
   "platform.event_consumers": PlatformEventConsumers;
   "platform.events": PlatformEvents;
+  "platform.external_refs": PlatformExternalRefs;
   "platform.idempotency_keys": PlatformIdempotencyKeys;
+  "platform.identity_links": PlatformIdentityLinks;
+  "platform.import_batches": PlatformImportBatches;
+  "platform.import_mappings": PlatformImportMappings;
+  "platform.import_records": PlatformImportRecords;
   "platform.inbound_messages": PlatformInboundMessages;
   "platform.inbound_receipts": PlatformInboundReceipts;
   "platform.outbound_requests": PlatformOutboundRequests;
+  "platform.postback_attempts": PlatformPostbackAttempts;
+  "platform.postback_jobs": PlatformPostbackJobs;
+  "platform.signal_keys": PlatformSignalKeys;
+  "platform.signals": PlatformSignals;
   "platform.webhook_deliveries": PlatformWebhookDeliveries;
   "platform.webhook_delivery_attempts": PlatformWebhookDeliveryAttempts;
   "platform.webhook_endpoints": PlatformWebhookEndpoints;
+  "platform.workflow_runs": PlatformWorkflowRuns;
+  "platform.workflow_steps": PlatformWorkflowSteps;
+  "provider.provider_record_actions": ProviderProviderRecordActions;
+  "provider.provider_records": ProviderProviderRecords;
+  "provider.settlement_batches": ProviderSettlementBatches;
+  "provider.sync_cursors": ProviderSyncCursors;
+  "ref.advice_codes": RefAdviceCodes;
   "ref.countries": RefCountries;
   "ref.currencies": RefCurrencies;
+  "ref.decline_code_map": RefDeclineCodeMap;
+  "ref.decline_codes": RefDeclineCodes;
+  "ref.event_types": RefEventTypes;
+  "ref.money_line_type_map": RefMoneyLineTypeMap;
+  "ref.money_line_types": RefMoneyLineTypes;
+  "ref.order_types": RefOrderTypes;
+  "ref.payment_method_families": RefPaymentMethodFamilies;
+  "ref.payment_method_types": RefPaymentMethodTypes;
+  "ref.provider_currency_rules": RefProviderCurrencyRules;
+  "ref.providers": RefProviders;
   "ref.reason_codes": RefReasonCodes;
+  "ref.retry_limits": RefRetryLimits;
+  "ref.transaction_types": RefTransactionTypes;
+  "sales.mandates": SalesMandates;
+  "sales.order_counters": SalesOrderCounters;
+  "sales.order_items": SalesOrderItems;
+  "sales.orders": SalesOrders;
+  "sales.payment_method_cof_anchors": SalesPaymentMethodCofAnchors;
+  "sales.retry_schedules": SalesRetrySchedules;
+  "sales.subscriptions": SalesSubscriptions;
+  "sales.transactions": SalesTransactions;
 }

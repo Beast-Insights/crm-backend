@@ -1,3 +1,5 @@
+import { type Dispatcher, fetch, type Response } from 'undici';
+
 import type { Ctx } from './context.js';
 import type { Db } from './db.js';
 import { logInboundMessage, logOutboundRequest } from './provider-log.js';
@@ -20,6 +22,8 @@ export type ProviderRequest = {
   timeoutMs?: number;
   providerAccountId?: string;
   transactionId?: string;
+  // e.g. the VGS outbound proxy, which reveals card aliases on the way to the provider
+  dispatcher?: Dispatcher;
 };
 
 export type ProviderResponse = {
@@ -107,6 +111,9 @@ export async function callProvider(
       headers,
       body: payload,
       signal: AbortSignal.timeout(request.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      dispatcher: request.dispatcher,
+      // a provider's 3xx is an answer to log and hand back, never a request to repeat
+      redirect: 'manual',
     });
     text = await response.text();
   } catch (error) {

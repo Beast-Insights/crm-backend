@@ -74,6 +74,9 @@ jobs:
           base: .openapi-base.yaml
           revision: openapi/openapi.yaml
           fail-on: ERR
+          # One-off, pre-launch: the switch to prefixed ids (docs/API-DESIGN.md §3) on /v1/notes,
+          # which had no outside callers. Only these 8 lines are ignored; empty the file after merge.
+          err-ignore: .github/oasdiff-ignore.txt
 
   pr-title:
     if: github.event_name == 'pull_request'

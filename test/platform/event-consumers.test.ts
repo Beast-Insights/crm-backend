@@ -49,6 +49,20 @@ describe('event consumers', () => {
     };
   }
 
+  // Reads until `count` events have arrived. The cut-off is the oldest open transaction on
+  // the whole server, and other test files run in parallel, so events may come in batches.
+  async function drain(consumer: Consumer & { seen: EventRow[] }, clientId: number, count: number) {
+    await expect
+      .poll(
+        async () => {
+          await consumeBatch(app, consumer, clientId);
+          return consumer.seen.length;
+        },
+        { timeout: 5_000 },
+      )
+      .toBe(count);
+  }
+
   it('lists active clients for the worker', async () => {
     const clientId = await createClient(admin);
     expect(await activeClientIds(app)).toContain(clientId);
@@ -62,13 +76,13 @@ describe('event consumers', () => {
     await addEvent(clientB);
 
     const consumer = collector();
-    expect(await consumeBatch(app, consumer, clientA)).toBe(2);
+    await drain(consumer, clientA, 2);
     expect(consumer.seen.map((e) => e.id)).toEqual([first, second]);
     expect(await consumeBatch(app, consumer, clientA)).toBe(0);
 
     const third = await addEvent(clientA);
-    expect(await consumeBatch(app, consumer, clientA)).toBe(1);
-    expect(consumer.seen.at(-1)?.id).toBe(third);
+    await drain(consumer, clientA, 3);
+    expect(consumer.seen.map((e) => e.id)).toEqual([first, second, third]);
   });
 
   it('keeps the position when the handler fails, so the batch is retried', async () => {
@@ -78,10 +92,19 @@ describe('event consumers', () => {
       name: 'clickhouse',
       handle: () => Promise.reject(new Error('down')),
     };
-    await expect(consumeBatch(app, failing, clientId)).rejects.toThrow('down');
+    await expect
+      .poll(
+        () =>
+          consumeBatch(app, failing, clientId).then(
+            () => 'handled',
+            (error: unknown) => (error as Error).message,
+          ),
+        { timeout: 5_000 },
+      )
+      .toBe('down');
 
     const consumer = collector();
-    expect(await consumeBatch(app, consumer, clientId)).toBe(1);
+    await drain(consumer, clientId, 1);
     expect(consumer.seen[0]?.id).toBe(id);
   });
 
@@ -108,7 +131,7 @@ describe('event consumers', () => {
       await late.query('COMMIT');
       // the cut-off is the oldest open transaction on the server (other test files run
       // in parallel), so wait for it like the worker does on its next pass
-      await expect.poll(() => consumeBatch(app, consumer, clientId), { timeout: 5_000 }).toBe(2);
+      await drain(consumer, clientId, 2);
       expect(consumer.seen.map((e) => e.id)).toEqual([lateId, early]);
     } finally {
       await late.end();

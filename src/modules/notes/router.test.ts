@@ -6,6 +6,7 @@ import { createApp } from '../../api/app.js';
 import type { Db } from '../../platform/db.js';
 import { uuidv7 } from '../../platform/ids.js';
 import { createLogger } from '../../platform/logger.js';
+import { fromPublicId, toPublicId } from '../../platform/public-id.js';
 
 describe('notes API', () => {
   let app: ReturnType<typeof createApp>;
@@ -13,7 +14,7 @@ describe('notes API', () => {
   let admin: Db;
   let key: string;
   let otherKey: string;
-  const customerId = uuidv7();
+  const customerId = toPublicId('customer', uuidv7());
 
   beforeAll(async () => {
     db = appDb();
@@ -61,7 +62,7 @@ describe('notes API', () => {
     const event = await admin
       .selectFrom('platform.events')
       .select(['event_type', 'request_id'])
-      .where('entity_id', '=', res.body.id as string)
+      .where('entity_id', '=', fromPublicId('note', res.body.id as string) ?? '')
       .executeTakeFirst();
     expect(event).toEqual({ event_type: 'note.added', request_id: res.headers['request-id'] });
   });
@@ -106,7 +107,11 @@ describe('notes API', () => {
   });
 
   it('logs the full request and response, with secrets redacted', async () => {
-    const res = await post({ entity_type: 'order', entity_id: uuidv7(), body: 'logged note' });
+    const res = await post({
+      entity_type: 'order',
+      entity_id: toPublicId('order', uuidv7()),
+      body: 'logged note',
+    });
     await expect
       .poll(async () => {
         const row = await admin

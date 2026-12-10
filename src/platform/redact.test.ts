@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CVV_ALIAS, RAW_CARD, redact, REDACTED } from './redact.js';
+import { CVV_ALIAS, parseBody, RAW_CARD, redact, REDACTED } from './redact.js';
 
 describe('redact', () => {
   it('never lets a raw card number through, in any field', () => {
@@ -44,5 +44,41 @@ describe('redact', () => {
       phone: '+15551234567',
     };
     expect(redact(input)).toEqual(input);
+  });
+});
+
+describe('parseBody', () => {
+  it('reads NMI answers whose values hold spaces', () => {
+    const text =
+      'response=1&responsetext=Transaction Void Successful&authcode=123456&transactionid=12914206644&avsresponse=&cvvresponse=&orderid=01a25f88-b412&type=void&response_code=100';
+    expect(parseBody(text, 'text/html')).toMatchObject({
+      response: '1',
+      responsetext: 'Transaction Void Successful',
+      type: 'void',
+    });
+  });
+
+  it('reads a refused refund and a duplicate', () => {
+    expect(
+      parseBody(
+        'response=3&responsetext=Voided Transaction Cannot be Refunded REFID:1&response_code=300',
+        null,
+      ),
+    ).toMatchObject({
+      response: '3',
+      responsetext: 'Voided Transaction Cannot be Refunded REFID:1',
+    });
+    expect(
+      parseBody('response=3&responsetext=Duplicate transaction REFID:2\n', null),
+    ).toMatchObject({
+      responsetext: 'Duplicate transaction REFID:2',
+    });
+  });
+
+  it('keeps JSON as JSON and anything else as _raw', () => {
+    expect(parseBody('{"a":1}', 'application/json')).toEqual({ a: 1 });
+    expect(parseBody('<html>bad gateway</html>', 'text/html')).toEqual({
+      _raw: '<html>bad gateway</html>',
+    });
   });
 });
