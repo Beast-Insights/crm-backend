@@ -13,17 +13,43 @@ import { createApiKey, createClient } from './factories.js';
 // replaced by fixed card details plus a plain connection (the real one reveals aliases).
 
 export type NmiCall = Record<string, string>;
-// What the fake answers: an NMI key=value body, DROP (connection cut: no answer) or
-// GARBAGE (an answer we can't read).
+// What the fake answers: an NMI key=value body, DROP (NMI did it, but the answer was lost:
+// the dangerous case), GARBAGE (did it; an answer we can't read) or NEVER_ARRIVED (the
+// connection broke before NMI got it: nothing done).
 export const DROP = Symbol('drop');
 export const GARBAGE = Symbol('garbage');
-export type NmiAnswer = string | typeof DROP | typeof GARBAGE;
+export const NEVER_ARRIVED = Symbol('never-arrived');
+export type NmiAnswer = string | typeof DROP | typeof GARBAGE | typeof NEVER_ARRIVED;
+
+// What the fake NMI holds, as its Query API reports it (only the fields we read)
+export type FakeRecord = {
+  transaction_id: string;
+  order_id: string;
+  condition: string;
+  authorization_code: string;
+  avs_response: string;
+  csc_response: string;
+  actions: {
+    action_type: string;
+    amount: string;
+    success: '0' | '1';
+    response_code: string;
+    response_text: string;
+  }[];
+};
 
 export type FakeNmi = {
   url: string;
+  // transact.php calls (money); query.php calls are in `queries`
   calls: NmiCall[];
+  queries: NmiCall[];
+  records: FakeRecord[];
   // decides each answer; reset() restores the default
   answer: (call: NmiCall) => NmiAnswer;
+  // null: answer queries from `records`; otherwise this raw body (e.g. an error page)
+  queryAnswer: string | null;
+  // runs before a query is answered (e.g. a late live answer landing meanwhile)
+  beforeQuery: (() => Promise<void>) | null;
   reset: () => void;
   close: () => Promise<void>;
 };
@@ -32,7 +58,7 @@ let nextNmiId = 50_000_000;
 
 // The sandbox's behaviour: a sale is approved unless the amount is under $1.00 (declined);
 // a refund gets its own id; a void answers with the SALE's id, as NMI does.
-export function defaultNmiAnswer(call: NmiCall): NmiAnswer {
+export function defaultNmiAnswer(call: NmiCall): string {
   nextNmiId += 1;
   if (call.type === 'sale') {
     return Number(call.amount) < 1
@@ -45,18 +71,92 @@ export function defaultNmiAnswer(call: NmiCall): NmiAnswer {
   return `response=1&responsetext=Transaction Void Successful&authcode=123456&response_code=100&transactionid=${call.transactionid ?? ''}&orderid=${call.orderid ?? ''}`;
 }
 
+// What NMI keeps after a transact.php call: a sale or refund is a record of its own; a void
+// is an action on the sale's record (sandbox findings, docs/PAYMENTS.md).
+function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
+  const answer = Object.fromEntries(new URLSearchParams(outcome.replaceAll(' ', '%20')));
+  const success = answer.response === '1' ? '1' : '0';
+  const action = {
+    action_type: call.type ?? '',
+    amount: call.type === 'refund' ? `-${call.amount ?? '0'}` : (call.amount ?? ''),
+    success,
+    response_code: answer.response_code ?? '',
+    response_text: answer.responsetext ?? '',
+  } as const;
+  if (call.type === 'void') {
+    const sale = records.find((r) => r.transaction_id === call.transactionid);
+    if (sale) {
+      sale.actions.push({ ...action, amount: sale.actions[0]?.amount ?? '' });
+      if (success === '1') {
+        sale.condition = 'canceled';
+      }
+    }
+    return;
+  }
+  records.push({
+    transaction_id: answer.transactionid ?? '',
+    order_id: call.orderid ?? '',
+    condition: success === '1' ? 'pendingsettlement' : 'failed',
+    authorization_code: answer.authcode ?? '',
+    avs_response: answer.avsresponse ?? '',
+    csc_response: answer.cvvresponse ?? '',
+    actions: [action],
+  });
+}
+
+const xml = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function queryXml(records: FakeRecord[], query: NmiCall): string {
+  const found = records.filter((r) =>
+    query.order_id ? r.order_id === query.order_id : r.transaction_id === query.transaction_id,
+  );
+  const body = found
+    .map((r) => {
+      const { actions, ...fields } = r;
+      const tags = Object.entries(fields).map(([k, v]) => `<${k}>${xml(v)}</${k}>`);
+      const acts = actions.map(
+        (a) =>
+          `<action>${Object.entries(a)
+            .map(([k, v]) => `<${k}>${xml(v)}</${k}>`)
+            .join('')}</action>`,
+      );
+      return `<transaction><transaction_type>cc</transaction_type>${tags.join('')}${acts.join('')}</transaction>`;
+    })
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<nm_response>${body}</nm_response>`;
+}
+
 export async function startFakeNmi(): Promise<FakeNmi> {
   const fake = {
     calls: [] as NmiCall[],
-    answer: defaultNmiAnswer,
+    queries: [] as NmiCall[],
+    records: [] as FakeRecord[],
+    answer: defaultNmiAnswer as (call: NmiCall) => NmiAnswer,
+    queryAnswer: null as string | null,
+    beforeQuery: null as (() => Promise<void>) | null,
   };
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
       const call = Object.fromEntries(new URLSearchParams(body));
+      if (req.url?.endsWith('/query.php')) {
+        fake.queries.push(call);
+        void (fake.beforeQuery?.() ?? Promise.resolve()).then(() => {
+          res.setHeader('content-type', 'text/xml;charset=utf-8');
+          res.end(fake.queryAnswer ?? queryXml(fake.records, call));
+        });
+        return;
+      }
       fake.calls.push(call);
       const answer = fake.answer(call);
+      if (answer === NEVER_ARRIVED) {
+        req.socket.destroy();
+        return;
+      }
+      // NMI did it, whatever happens to the answer on the way back
+      keep(fake.records, call, typeof answer === 'string' ? answer : defaultNmiAnswer(call));
       if (answer === DROP) {
         req.socket.destroy();
         return;
@@ -72,7 +172,10 @@ export async function startFakeNmi(): Promise<FakeNmi> {
     url: `http://127.0.0.1:${String(port)}/api`,
     reset: () => {
       fake.calls.length = 0;
+      fake.queries.length = 0;
       fake.answer = defaultNmiAnswer;
+      fake.queryAnswer = null;
+      fake.beforeQuery = null;
     },
     close: () =>
       new Promise<void>((resolve) => {

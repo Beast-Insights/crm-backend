@@ -1,3 +1,4 @@
+import type { ChargeResult } from '../../adapters/nmi/map-response.js';
 import {
   type NmiAccount,
   nmiRefund,
@@ -5,6 +6,7 @@ import {
   nmiSale,
   nmiVoid,
 } from '../../adapters/nmi/nmi.js';
+import { nmiQuery, resultFromAction } from '../../adapters/nmi/query.js';
 import type { Vgs } from '../../adapters/vgs/vgs.js';
 import type { Ctx } from '../../platform/context.js';
 import { type Db, type Tx, withClient } from '../../platform/db.js';
@@ -32,10 +34,13 @@ import {
   findReasonCode,
   findTransaction,
   findTransactions,
+  findUnresolvedTransactions,
+  hasApprovedVoid,
   insertOrder,
   insertOrderItem,
   insertTransaction,
   nextOrderNo,
+  resolveIfUnresolved,
   resolveTransaction,
   searchOrders,
   setItemsStatus,
@@ -380,16 +385,7 @@ async function chargeWithCascade(
         payload: { amount: input.amount, attempt_no: attemptNo, decline_code: result.declineCode },
       });
       if (result.status === 'approved') {
-        await setOrderStatus(tx, input.orderId, 'approved');
-        await setItemsStatus(tx, input.orderId, 'paid');
-        await markCardOnFileInTx(tx, input.card.paymentMethodId);
-        await writeEvent(tx, ctx, {
-          eventType: 'order.approved',
-          entityType: 'order',
-          entityId: input.orderId,
-          orderId: input.orderId,
-          customerId: input.customerId,
-        });
+        await markOrderPaid(tx, ctx, input.orderId, input.customerId, input.card.paymentMethodId);
       }
     });
     ctx.log.info(
@@ -403,19 +399,51 @@ async function chargeWithCascade(
   }
 
   if (last === 'declined' || last === 'failed') {
-    await withClient(db, ctx.clientId, async (tx) => {
-      await setOrderStatus(tx, input.orderId, last);
-      await setItemsStatus(tx, input.orderId, 'failed');
-      await writeEvent(tx, ctx, {
-        eventType: `order.${last}`,
-        entityType: 'order',
-        entityId: input.orderId,
-        orderId: input.orderId,
-        customerId: input.customerId,
-      });
-    });
+    const status = last;
+    await withClient(db, ctx.clientId, (tx) =>
+      markOrderUnpaid(tx, ctx, input.orderId, input.customerId, status),
+    );
   }
   return last;
+}
+
+async function markOrderPaid(
+  tx: Tx,
+  ctx: Ctx,
+  orderId: string,
+  customerId: string,
+  paymentMethodId: string | null,
+) {
+  await setOrderStatus(tx, orderId, 'approved');
+  await setItemsStatus(tx, orderId, 'paid');
+  if (paymentMethodId) {
+    await markCardOnFileInTx(tx, paymentMethodId);
+  }
+  await writeEvent(tx, ctx, {
+    eventType: 'order.approved',
+    entityType: 'order',
+    entityId: orderId,
+    orderId,
+    customerId,
+  });
+}
+
+async function markOrderUnpaid(
+  tx: Tx,
+  ctx: Ctx,
+  orderId: string,
+  customerId: string,
+  status: 'declined' | 'failed',
+) {
+  await setOrderStatus(tx, orderId, status);
+  await setItemsStatus(tx, orderId, 'failed');
+  await writeEvent(tx, ctx, {
+    eventType: `order.${status}`,
+    entityType: 'order',
+    entityId: orderId,
+    orderId,
+    customerId,
+  });
 }
 
 export async function getOrder(db: Db, ctx: Ctx, id: string): Promise<OrderResponse> {
@@ -654,7 +682,45 @@ async function startAdjustment(
     actor_user_id: ctx.actor.type === 'user' ? ctx.actor.id : null,
   });
   await markChargeSent(tx, ctx, id);
-  return { id, sale, amount, remainingAfter: remaining - amount };
+  return { id, sale, amount };
+}
+
+// A refund's or void's result, once recorded on its row: its event, and the order's status.
+// The refunded total counts refunds still waiting (as the cap does), so "refunded" means
+// nothing more can be refunded.
+async function recordAdjustmentResult(
+  tx: Tx,
+  ctx: Ctx,
+  adj: {
+    kind: AdjustKind;
+    id: string;
+    orderId: string;
+    saleId: string;
+    saleAmount: number;
+    amount: number;
+    reasonCode: string | null;
+  },
+  status: 'approved' | 'declined' | 'failed',
+  payload: Record<string, unknown>,
+) {
+  await writeEvent(tx, ctx, {
+    eventType: `${adj.kind}.${status}`,
+    entityType: 'transaction',
+    entityId: adj.id,
+    orderId: adj.orderId,
+    reasonCode: adj.reasonCode ?? undefined,
+    payload: { amount: adj.amount, sale_id: adj.saleId, ...payload },
+  });
+  if (status !== 'approved') {
+    return;
+  }
+  const remaining = adj.saleAmount - (await sumRefunded(tx, adj.saleId));
+  const orderStatus =
+    adj.kind === 'void' ? 'voided' : remaining === 0 ? 'refunded' : 'partially_refunded';
+  await setOrderStatus(tx, adj.orderId, orderStatus);
+  if (orderStatus !== 'partially_refunded') {
+    await setItemsStatus(tx, adj.orderId, adj.kind === 'void' ? 'cancelled' : 'refunded');
+  }
 }
 
 // POST /v1/transactions/{id}/refund and /void. A refund or void is its own transaction row,
@@ -728,26 +794,21 @@ export async function adjustSale(
 
   await withClient(db, ctx.clientId, async (tx) => {
     await resolveTransaction(tx, started.id, resultColumns(result));
-    await writeEvent(tx, ctx, {
-      eventType: `${kind}.${result.status}`,
-      entityType: 'transaction',
-      entityId: started.id,
-      orderId: started.sale.order_id,
-      reasonCode: body.reason_code,
-      payload: { amount: started.amount, sale_id: saleId, note: body.note ?? null },
-    });
-    if (result.status === 'approved') {
-      const orderStatus =
-        kind === 'void'
-          ? 'voided'
-          : started.remainingAfter === 0
-            ? 'refunded'
-            : 'partially_refunded';
-      await setOrderStatus(tx, started.sale.order_id, orderStatus);
-      if (orderStatus !== 'partially_refunded') {
-        await setItemsStatus(tx, started.sale.order_id, kind === 'void' ? 'cancelled' : 'refunded');
-      }
-    }
+    await recordAdjustmentResult(
+      tx,
+      ctx,
+      {
+        kind,
+        id: started.id,
+        orderId: started.sale.order_id,
+        saleId,
+        saleAmount: started.sale.amount,
+        amount: started.amount,
+        reasonCode: body.reason_code,
+      },
+      result.status,
+      { note: body.note ?? null },
+    );
   });
   ctx.log.info({ transactionId: started.id, kind, status: result.status }, `${kind} answered`);
   if (result.status !== 'approved') {
@@ -758,4 +819,251 @@ export async function adjustSale(
     );
   }
   return { httpStatus: 201, order: await getOrder(db, ctx, started.sale.order_id) };
+}
+
+// ---------------------------------------------------------------------------------------
+// The status checker (M6). For payments still waiting for an answer, it asks NMI what
+// happened and records that. It NEVER sends money: no charge, refund or void is ever sent
+// again (CLAUDE.md rule 5). Run by the worker every minute (src/worker/jobs/payment-status.ts).
+//
+// - `unknown` (sent, no answer) is checked after unknownAfterMs
+// - `pending` (written, result never recorded: e.g. the database failed after NMI answered)
+//   after pendingAfterMs, well past the longest live call (45 s)
+// - NMI has no record of it: it never reached NMI. Recorded as failed (`not_sent`) only after
+//   notSentAfterMs, and until then asked again
+// - more than one NMI record for one of our ids: left as it is, for a person to look at
+
+export type StatusCheckOptions = {
+  unknownAfterMs: number;
+  pendingAfterMs: number;
+  notSentAfterMs: number;
+  limit: number;
+};
+
+export const STATUS_CHECK_DEFAULTS: StatusCheckOptions = {
+  unknownAfterMs: 60_000,
+  pendingAfterMs: 5 * 60_000,
+  notSentAfterMs: 30 * 60_000,
+  limit: 50,
+};
+
+export type StatusCheckSummary = {
+  checked: number;
+  resolved: number;
+  waiting: number;
+  needsReview: number;
+  errors: number;
+};
+
+type Waiting = Awaited<ReturnType<typeof findUnresolvedTransactions>>[number];
+
+type Finding =
+  | { kind: 'result'; result: ChargeResult }
+  | { kind: 'not_found' }
+  | { kind: 'needs_review'; reason: string };
+
+const NOT_SENT_RESULT: TransactionResult = {
+  ...UNKNOWN_RESULT,
+  status: 'failed',
+  failure_source: 'not_sent',
+  decline_code: 'provider_error',
+  raw_response_text: 'No record at NMI: the request never reached it',
+  resolved_by: 'reconciliation',
+};
+
+export async function checkPaymentStatuses(
+  deps: Pick<PaymentsDeps, 'db' | 'env'>,
+  ctx: Ctx,
+  options: StatusCheckOptions = STATUS_CHECK_DEFAULTS,
+): Promise<StatusCheckSummary> {
+  const { db } = deps;
+  const now = Date.now();
+  const waiting = await withClient(db, ctx.clientId, (tx) =>
+    findUnresolvedTransactions(tx, {
+      unknownBefore: new Date(now - options.unknownAfterMs),
+      pendingBefore: new Date(now - options.pendingAfterMs),
+      limit: options.limit,
+    }),
+  );
+  const summary: StatusCheckSummary = {
+    checked: waiting.length,
+    resolved: 0,
+    waiting: 0,
+    needsReview: 0,
+    errors: 0,
+  };
+  for (const txn of waiting) {
+    const log = ctx.log.child({ transactionId: txn.id, type: txn.transaction_type });
+    try {
+      const finding = await askNmi(deps, ctx, txn);
+      if (finding.kind === 'needs_review') {
+        summary.needsReview += 1;
+        log.error({ reason: finding.reason }, 'payment status needs review');
+        continue;
+      }
+      if (finding.kind === 'not_found' && now - txn.created_at.getTime() < options.notSentAfterMs) {
+        summary.waiting += 1;
+        log.info('not at NMI yet; asking again later');
+        continue;
+      }
+      const columns =
+        finding.kind === 'result'
+          ? {
+              ...resultColumns({ ...finding.result, outboundRequestId: '' }),
+              resolved_by: 'reconciliation' as const,
+            }
+          : NOT_SENT_RESULT;
+      const recorded = await withClient(db, ctx.clientId, (tx) =>
+        recordFinding(tx, ctx, txn, columns),
+      );
+      if (recorded) {
+        summary.resolved += 1;
+        log.info({ status: columns.status }, 'payment status resolved');
+      }
+    } catch (error) {
+      if (!(error instanceof ProviderCallError)) {
+        throw error;
+      }
+      summary.errors += 1;
+      log.warn({ err: error }, 'NMI status query failed; asking again later');
+    }
+  }
+  return summary;
+}
+
+async function askNmi(
+  deps: Pick<PaymentsDeps, 'db' | 'env'>,
+  ctx: Ctx,
+  txn: Waiting,
+): Promise<Finding> {
+  const account = await withClient(deps.db, ctx.clientId, (tx) =>
+    providerAccountInTx(tx, txn.provider_account_id),
+  );
+  const nmi = nmiAccount(
+    {
+      providerAccountId: account.id,
+      apiBaseUrl: account.api_base_url,
+      credentialsSecretRef: account.credentials_secret_ref,
+    },
+    deps.env,
+  );
+
+  if (txn.transaction_type === 'void') {
+    // a void is an action on the sale's record, not a record of its own
+    if (!txn.sale_provider_txn_id || !txn.parent_transaction_id) {
+      return { kind: 'needs_review', reason: 'void of a sale with no NMI id' };
+    }
+    const records = await nmiQuery(
+      deps.db,
+      ctx,
+      nmi,
+      { providerTxnId: txn.sale_provider_txn_id },
+      txn.id,
+    );
+    const sale = records.find((r) => r.transactionId === txn.sale_provider_txn_id);
+    if (!sale) {
+      return { kind: 'needs_review', reason: 'the sale is not at NMI' };
+    }
+    const voids = sale.actions.filter((a) => a.type === 'void');
+    const done = voids.find((a) => a.success);
+    if (done) {
+      // NMI voids a sale once: if another of our voids already has it, this one wasn't it
+      const taken = await withClient(deps.db, ctx.clientId, (tx) =>
+        hasApprovedVoid(tx, txn.parent_transaction_id ?? '', txn.id),
+      );
+      return taken
+        ? { kind: 'not_found' }
+        : { kind: 'result', result: resultFromAction(sale, done) };
+    }
+    const refused = voids.at(-1);
+    return refused
+      ? { kind: 'result', result: resultFromAction(sale, refused) }
+      : { kind: 'not_found' };
+  }
+
+  const records = (await nmiQuery(deps.db, ctx, nmi, { orderId: txn.id }, txn.id)).filter(
+    (r) => r.orderId === txn.id,
+  );
+  if (records.length === 0) {
+    return { kind: 'not_found' };
+  }
+  const [record] = records;
+  if (!record || records.length > 1) {
+    return {
+      kind: 'needs_review',
+      reason: `${String(records.length)} NMI records for one payment`,
+    };
+  }
+  const action = record.actions.find((a) => a.type === txn.transaction_type);
+  if (!action) {
+    return { kind: 'needs_review', reason: `the NMI record has no ${txn.transaction_type} action` };
+  }
+  return { kind: 'result', result: resultFromAction(record, action) };
+}
+
+// Records what NMI said, and what follows from it, in one transaction. false: the row was
+// no longer waiting (a late live answer got there first), so nothing was changed.
+async function recordFinding(
+  tx: Tx,
+  ctx: Ctx,
+  txn: Waiting,
+  columns: TransactionResult,
+): Promise<boolean> {
+  if (!(await resolveIfUnresolved(tx, txn.id, columns))) {
+    return false;
+  }
+  const status = columns.status as 'approved' | 'declined' | 'failed';
+  const order = await findOrder(tx, txn.order_id);
+  if (!order) {
+    throw new Error('transaction without order');
+  }
+  const found = { resolved_by: 'status_check', previous_status: txn.status };
+
+  if (txn.transaction_type === 'sale') {
+    await writeEvent(tx, ctx, {
+      eventType: `transaction.${status}`,
+      entityType: 'transaction',
+      entityId: txn.id,
+      orderId: txn.order_id,
+      customerId: order.customer_id,
+      payload: {
+        amount: txn.amount,
+        attempt_no: txn.attempt_no,
+        decline_code: columns.decline_code,
+        ...found,
+      },
+    });
+    // the order follows only while it still waits on this payment; nothing is ever re-sent
+    if (order.status === 'pending') {
+      if (status === 'approved') {
+        await markOrderPaid(tx, ctx, txn.order_id, order.customer_id, txn.payment_method_id);
+      } else {
+        await markOrderUnpaid(tx, ctx, txn.order_id, order.customer_id, status);
+      }
+    }
+    return true;
+  }
+
+  const sale = txn.parent_transaction_id
+    ? await findTransaction(tx, txn.parent_transaction_id)
+    : undefined;
+  if (!sale) {
+    throw new Error('refund or void without its sale');
+  }
+  await recordAdjustmentResult(
+    tx,
+    ctx,
+    {
+      kind: txn.transaction_type as AdjustKind,
+      id: txn.id,
+      orderId: txn.order_id,
+      saleId: sale.id,
+      saleAmount: sale.amount,
+      amount: txn.amount,
+      reasonCode: txn.reason_code,
+    },
+    status,
+    found,
+  );
+  return true;
 }

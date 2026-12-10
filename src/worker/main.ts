@@ -7,6 +7,7 @@ import { CONSUMERS } from './consumers.js';
 import { runConsumers } from './jobs/event-consumers.js';
 import { cleanupIdempotencyKeys } from './jobs/idempotency-cleanup.js';
 import { ensurePartitions } from './jobs/partitions.js';
+import { checkPaymentStatusesForAllClients } from './jobs/payment-status.js';
 
 type Job = { name: string; everyMs: number; run: (db: Db, log: Logger) => Promise<void> };
 
@@ -19,6 +20,12 @@ const JOBS: Job[] = [
     run: async (db, log) => {
       await ensurePartitions(db, log);
     },
+  },
+  // payments with no answer yet: ask NMI (M6, docs/PAYMENTS.md)
+  {
+    name: 'payment-status',
+    everyMs: 60_000,
+    run: (db, log) => checkPaymentStatusesForAllClients(db, log),
   },
   { name: 'idempotency-cleanup', everyMs: 60 * 60_000, run: cleanupIdempotencyKeys },
 ];
