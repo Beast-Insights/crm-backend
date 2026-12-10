@@ -540,6 +540,58 @@ describe('new table behaviour', () => {
     );
   });
 
+  it('lets a void carry the sale’s provider id, but records one approved row per id and type', async () => {
+    const ids = await seedOrder(clientId);
+    const providerTxnId = `nmi-${uuidv7()}`;
+    const voidReason = await admin
+      .selectFrom('ref.reason_codes')
+      .select('id')
+      .where('client_id', 'is', null)
+      .where('category', '=', 'void')
+      .where('code', '=', 'customer_request')
+      .executeTakeFirstOrThrow();
+    const sale = uuidv7();
+    const row = (id: string, type: 'sale' | 'void', status: 'approved' | 'failed') => ({
+      client_id: clientId,
+      id,
+      order_id: ids.order,
+      transaction_type: type,
+      charge_role: 'initial',
+      root_transaction_id: type === 'sale' ? id : sale,
+      parent_transaction_id: type === 'sale' ? null : sale,
+      reason_code_id: type === 'sale' ? null : voidReason.id,
+      attempt_no: 1,
+      method_type: 'card',
+      method_family: 'card',
+      provider_account_id: ids.provider,
+      mid_id: ids.mid,
+      amount: 4999,
+      currency: 'USD',
+      initiated_by: type === 'sale' ? 'customer' : 'merchant',
+      cof_type: 'cit_first_store',
+      source: 'api',
+      card_bin: '41111111',
+      card_last4: '1111',
+      card_brand: 'visa',
+      status,
+      failure_source: status === 'failed' ? 'provider_error' : null,
+      provider_txn_id: providerTxnId,
+      processed_at: new Date(),
+    });
+    const insert = (values: ReturnType<typeof row>) =>
+      withClient(app, clientId, (tx) =>
+        tx.insertInto('sales.transactions').values(values).execute(),
+      );
+
+    await insert(row(sale, 'sale', 'approved'));
+    await insert(row(uuidv7(), 'void', 'failed')); // a refused void carries the sale's id
+    await insert(row(uuidv7(), 'void', 'approved')); // and so does the approved one
+    // the same approved result can't be recorded twice
+    await expect(insert(row(uuidv7(), 'sale', 'approved'))).rejects.toThrow(
+      /transactions_provider_txn_approved_key/,
+    );
+  });
+
   it('keeps alerts that the network refunded from getting our refund too', async () => {
     const ids = await seedOrder(clientId);
     const sale = uuidv7();

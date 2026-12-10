@@ -5685,14 +5685,6 @@ ALTER TABLE ONLY sales.transactions
 
 
 --
--- Name: transactions transactions_provider_txn_key; Type: CONSTRAINT; Schema: sales; Owner: -
---
-
-ALTER TABLE ONLY sales.transactions
-    ADD CONSTRAINT transactions_provider_txn_key UNIQUE (client_id, provider_account_id, provider_txn_id);
-
-
---
 -- Name: user_mfa_methods_user_idx; Type: INDEX; Schema: access; Owner: -
 --
 
@@ -6621,6 +6613,20 @@ CREATE INDEX transactions_client_id_root_transaction_id_idx ON sales.transaction
 --
 
 CREATE INDEX transactions_fingerprint_idx ON sales.transactions USING btree (client_id, card_fingerprint, created_at) WHERE (card_fingerprint IS NOT NULL);
+
+
+--
+-- Name: transactions_provider_txn_approved_key; Type: INDEX; Schema: sales; Owner: -
+--
+
+CREATE UNIQUE INDEX transactions_provider_txn_approved_key ON sales.transactions USING btree (client_id, provider_account_id, provider_txn_id, transaction_type) WHERE ((status = 'approved'::text) AND (provider_txn_id IS NOT NULL));
+
+
+--
+-- Name: transactions_provider_txn_idx; Type: INDEX; Schema: sales; Owner: -
+--
+
+CREATE INDEX transactions_provider_txn_idx ON sales.transactions USING btree (client_id, provider_account_id, provider_txn_id) WHERE (provider_txn_id IS NOT NULL);
 
 
 --
@@ -10584,4 +10590,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261212090200'),
     ('20261212090300'),
     ('20261212090400'),
-    ('20261212090500');
+    ('20261212090500'),
+    ('20261212090600');
