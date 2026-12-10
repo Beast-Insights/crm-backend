@@ -1,6 +1,6 @@
 # API design
 
-Short rule list: `API-GUIDE.md`. Plain-language guide for clients: `CLIENT-GUIDE.md`. Tables, fields and their labels: `DATA-MODEL.md`.
+**Every endpoint's request and response, field by field, with examples: `API-REFERENCE.md`.** Short rule list: `API-GUIDE.md`. Plain-language guide for clients: `CLIENT-GUIDE.md`. Tables, fields and their labels: `DATA-MODEL.md`.
 
 The contract every endpoint follows. Clients, affiliate networks and other partners build against it, so **a change that breaks it needs a new API version** (see Versioning). Endpoint details live in `openapi/openapi.yaml`, generated from the Zod schemas.
 
@@ -86,15 +86,15 @@ Every object has the same frame:
 }
 ```
 
-| HTTP | Meaning                                          | Example `code`                                                       | What to do                                 |
-| ---- | ------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------ |
-| 400  | A field is missing or wrong (`details` names it) | `VALIDATION_FAILED`, `CURRENCY_MISMATCH`                             | Fix the request                            |
-| 401  | No key, or a wrong one                           | `UNAUTHENTICATED`                                                    | Check the key                              |
-| 403  | The key lacks the scope                          | `FORBIDDEN`                                                          | Ask for the scope                          |
-| 404  | No such object (or not yours)                    | `ORDER_NOT_FOUND`                                                    |                                            |
-| 409  | Idempotency or state conflict                    | `IDEMPOTENCY_CONFLICT`, `REQUEST_IN_PROGRESS`, `REFUND_EXCEEDS_SALE` | Read `code`                                |
-| 429  | Too many calls                                   | `RATE_LIMITED`                                                       | Wait `Retry-After` seconds                 |
-| 5xx  | Our fault, or no answer                          | `INTERNAL_ERROR`                                                     | **Repeat with the same `Idempotency-Key`** |
+| HTTP | Meaning                                          | Example `code`                                                           | What to do                                 |
+| ---- | ------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------ |
+| 400  | A field is missing or wrong (`details` names it) | `VALIDATION_FAILED`, `CURRENCY_MISMATCH`                                 | Fix the request                            |
+| 401  | No key, or a wrong one                           | `UNAUTHENTICATED`                                                        | Check the key                              |
+| 403  | The key lacks the scope                          | `FORBIDDEN`                                                              | Ask for the scope                          |
+| 404  | No such object (or not yours)                    | `ORDER_NOT_FOUND`                                                        |                                            |
+| 409  | Idempotency or state conflict                    | `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `REFUND_EXCEEDS_SALE` | Read `code`                                |
+| 429  | Too many calls                                   | `RATE_LIMITED`                                                           | Wait `Retry-After` seconds                 |
+| 5xx  | Our fault, or no answer                          | `INTERNAL_ERROR`                                                         | **Repeat with the same `Idempotency-Key`** |
 
 `code` is a stable `UPPER_SNAKE` name. Integrations branch on `code`, never on `message`. For `VALIDATION_FAILED`, `details` is a list of `{ path, message }`.
 
