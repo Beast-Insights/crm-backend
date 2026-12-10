@@ -1,6 +1,6 @@
 // Database tasks. Usage:
 //   npm run db:migrate                 local database (DATABASE_URL); creates it and the roles if missing
-//   npm run db:migrate -- --env sandbox   sandbox database (SANDBOX_DATABASE_URL); CI does this normally
+//   npm run db:migrate -- --env sandbox   sandbox database (SANDBOX_DATABASE_URL); by hand for now, see docs/DEPLOY.md
 //   npm run db:rollback                local only
 //   npm run db:types                   regenerate src/platform/db-types.ts from the local database
 //   npm run db:roles                   create the group roles on the local server

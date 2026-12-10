@@ -9,7 +9,7 @@ Postgres 16 on the Beast Insights Azure server. Each environment has its own dat
 | sandbox | `beast_crm_sandbox`                                                 | CI, on merge to `main`    |
 | live    | `beast_crm_live` (later)                                            | CI, with manual approval  |
 
-Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES.md`.
+Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES.md`. The whole launch schema (86 tables) is built; what each table is, in plain words, and what is deliberately not built: `docs/DATA-MODEL.md`.
 
 ## Migrations (dbmate)
 
@@ -29,7 +29,9 @@ Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES
 - Every client table: `client_id bigint NOT NULL`, primary key `(client_id, id)`, and foreign keys `(client_id, x_id)`, so a row can't point at another client's row.
 - `SELECT platform.enable_client_rls('schema.table');` adds `ENABLE` + `FORCE` RLS and the `client_isolation` policy.
 - The app sets the client per transaction through `withClient()` (`set_config('app.client_id', …, true)`). With no client set, reads return nothing and writes fail. This is tested in `test/platform/rls.test.ts`.
-- Exceptions (documented in their migration): `access.api_keys` is not FORCE, so the `platform.find_api_key` lookup can run before the client is known.
+- Exceptions (documented in their migration): `access.clients` and `access.api_keys` are not FORCE, so the `platform.find_api_key` lookup can run before the client is known. `platform.signal_keys` and `ref.reason_codes` have global rows (`client_id` null) readable by every client.
+- `test/platform/schema-rules.test.ts` checks these rules against the live catalog: RLS and `client_id` on every client table, `client_id` in every foreign key, no DELETE grants, every partitioned table in the partition job with a default partition. A new table that breaks one fails CI.
+- **Before launch**, migrations that alter existing tables may add validated constraints in one step (`-- squawk-ignore-file …` with the reason). **After launch**, use `NOT VALID` then `VALIDATE` in separate migrations.
 
 ## Helpers (from the foundation migration)
 
@@ -40,6 +42,7 @@ Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES
 | `platform.set_updated_at()`                  | `BEFORE UPDATE` trigger for mutable tables                                                                                   |
 | `platform.create_monthly_partitions(tbl, n)` | Monthly partitions. Every partitioned table also gets a `DEFAULT` partition and is listed in `src/worker/jobs/partitions.ts` |
 | `platform.check_reason_code()`               | Trigger for any table with `reason_code_id`: blocks pointing at another client's reason code (foreign keys skip RLS)         |
+| `platform.check_reason_code_columns(cols…)`  | The same check for reason columns with other names, e.g. `('pause_reason_code_id', 'cancel_reason_code_id')`                 |
 | `platform.active_client_ids()`               | Client ids for worker jobs, which then run per client under RLS                                                              |
 
 ## Shared reference data (`ref`)
