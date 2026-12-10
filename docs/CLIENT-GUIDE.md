@@ -1,6 +1,6 @@
 # Beast CRM: how it works
 
-A plain-language guide for clients. It explains what the CRM keeps, how an order goes through, and what each status on screen means. Your developers get the technical API guide separately. A fuller list of every record and field, with its label, is in _Beast CRM data model_ (`DATA-MODEL.md`).
+A plain-language guide for clients. It explains what the CRM keeps, how an order goes through, and what each status on screen means. Your developers get the technical API guide separately. How all the pieces connect, and every term in simple words, is in _Beast CRM: how your data fits together_ (`CLIENT-DATA-OVERVIEW.md`).
 
 ---
 
