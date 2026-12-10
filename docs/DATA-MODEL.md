@@ -1,5 +1,7 @@
 # Beast CRM data model: high-level design and terms
 
+> **Internal: for the team.** It names tables, schemas and fields. For clients, use `CLIENT-DATA-OVERVIEW.md` (plain words, no table names) and `CLIENT-GUIDE.md`.
+
 What the CRM stores, how it fits together, and the plain-language name for every table, field and value. The same words are used on screens (`crm-frontend/src/lib/labels.ts`) and in the client guide (`CLIENT-GUIDE.md`). Column-level detail: `beast-crm-docs/SCHEMA-SPEC.md` (v3.1) + `SCHEMA-V4-CHANGES.md`; the migrations in `db/migrations` are the final word.
 
 **Status:** the whole launch schema is built: **86 tables** (migrations `20261211*` and `20261212*`). Not built, on purpose:
