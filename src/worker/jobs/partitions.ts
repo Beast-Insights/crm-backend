@@ -4,7 +4,13 @@ import type { Db } from '../../platform/db.js';
 import type { Logger } from '../../platform/logger.js';
 
 // Every monthly-partitioned table. A new partitioned table must be added here.
-export const PARTITIONED_TABLES = ['platform.events', 'platform.api_requests'] as const;
+export const PARTITIONED_TABLES = [
+  'platform.events',
+  'platform.api_requests',
+  'platform.outbound_requests',
+  'platform.inbound_messages',
+  'platform.webhook_delivery_attempts',
+] as const;
 
 // Keeps the current month + 3 ahead created (replaces pg_partman, which Azure doesn't allow).
 export async function ensurePartitions(db: Db, log: Logger, monthsAhead = 3): Promise<void> {

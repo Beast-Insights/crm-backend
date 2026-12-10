@@ -13,4 +13,5 @@ Read `docs/CONVENTIONS.md` first. These are the rules most often broken. Never b
 9. **Validation:** Zod schemas in `schemas.ts`, `z.strictObject` for request bodies, named `<Action><Thing><Body|Query|Response>`.
 10. **Style:** named exports only, `type` not `interface`, kebab-case files, `AppError` for errors, async/await only.
 11. **Tests** cover the failure paths (validation, another client's data, idempotency; for money: decline, unknown, duplicate, over-refund).
-12. Before finishing: `npm run format && npm run lint && npm run typecheck && npm test`, and `npm run openapi` if routes changed.
+12. **Outside calls only through `callProvider`** (`src/platform/provider-http.ts`), so every request and answer is logged. Webhooks are logged with `logInboundMessage` before the signature check.
+13. Before finishing: `npm run format && npm run lint && npm run typecheck && npm test`, and `npm run openapi` if routes changed.

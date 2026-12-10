@@ -39,6 +39,21 @@ Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES
 | `platform.make_insert_only(tbl)`             | Insert-only table: UPDATE and DELETE fail                                                                                    |
 | `platform.set_updated_at()`                  | `BEFORE UPDATE` trigger for mutable tables                                                                                   |
 | `platform.create_monthly_partitions(tbl, n)` | Monthly partitions. Every partitioned table also gets a `DEFAULT` partition and is listed in `src/worker/jobs/partitions.ts` |
+| `platform.check_reason_code()`               | Trigger for any table with `reason_code_id`: blocks pointing at another client's reason code (foreign keys skip RLS)         |
+| `platform.active_client_ids()`               | Client ids for worker jobs, which then run per client under RLS                                                              |
+
+## Shared reference data (`ref`)
+
+- `ref.currencies` (ISO 4217, with `minor_units`) and `ref.countries` (ISO 3166 + `XK`): changed by migration only; app roles can read, not write.
+- `ref.reason_codes`: the reasons picked on every state change. Global rows (`client_id` NULL) are offered to every client; a client can add its own. RLS: global rows are readable by all, a client's rows only by that client.
+
+## Demo data
+
+`npm run db:seed` (local) or `npm run db:seed -- --env sandbox` creates the demo client `999001` and a demo API key, printed once. Re-running updates the key's scopes; `--new-key` issues another. Never run against live.
+
+## The owner and RLS
+
+`access.clients` and `access.api_keys` use RLS **without FORCE**: the SECURITY DEFINER lookups (`find_api_key`, `active_client_ids`) run as the database owner and must see every client. Every other client table uses FORCE. Locally the owner is a superuser and bypasses RLS anyway, so a mistake here only shows on the sandbox: check SECURITY DEFINER functions there.
 
 ## Roles
 
@@ -57,6 +72,8 @@ Login users are per environment (`crm_sandbox_api`, `crm_sandbox_worker`, `crm_s
 App roles get SELECT, INSERT and UPDATE, **never DELETE**. The only exceptions are listed plumbing tables, e.g. the worker deletes `platform.idempotency_keys` after 7 days.
 
 ## Server facts (checked 10 Dec 2026)
+
+- **Connect to `beastinsights-database.postgres.database.azure.com` from the app, with `sslmode=verify-full`.** `db.beastinsights.com` is an alias that the server's certificate doesn't cover; psql and DataGrip connect anyway (they don't check the hostname with `require`), but the Node driver refuses.
 
 - PostgreSQL 16.15, Azure Flexible Server.
 - Allowed extensions: `pgcrypto`, `uuid-ossp` only. No `pg_partman`, no `btree_gist`. `pg_cron` runs only from the `postgres` database, so we don't use it.

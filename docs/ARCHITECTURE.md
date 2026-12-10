@@ -45,3 +45,13 @@ Enforced by ESLint (`boundaries/dependencies` and `no-restricted-imports`).
 ## Background work
 
 The worker runs our own workflows on `platform.workflow_runs`. It claims rows with `SKIP LOCKED` and serves one client at a time. **A money step is never re-run automatically.** After a crash or timeout it goes to `unknown` and waits for the resolver. Partitions are created ahead by the worker, because `pg_partman` isn't allowed on Azure.
+
+Worker jobs (`src/worker/main.ts`, each with its interval):
+
+| Job                   | Every | What                                                                                                                                                                                                                                             |
+| --------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `event-consumers`     | 2 s   | Hands new `platform.events` to each consumer in `src/worker/consumers.ts`, client by client, in commit order. A consumer's position is in `platform.event_consumers`; delivery is at-least-once, so consumers use the event id to ignore repeats |
+| `partitions`          | 1 h   | Keeps the current month + 3 created for every partitioned table                                                                                                                                                                                  |
+| `idempotency-cleanup` | 1 h   | Deletes idempotency keys older than 7 days (a listed delete exception)                                                                                                                                                                           |
+
+A module that reacts to events (feed, webhooks, postbacks) adds a `Consumer` to `src/worker/consumers.ts`.

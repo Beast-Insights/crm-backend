@@ -67,10 +67,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Base version of the OpenAPI file
-        run: git fetch origin ${{ github.base_ref }} && git show origin/${{ github.base_ref }}:openapi/openapi.yaml > /tmp/base.yaml || cp openapi/openapi.yaml /tmp/base.yaml
+        run: git fetch origin ${{ github.base_ref }} && git show origin/${{ github.base_ref }}:openapi/openapi.yaml > .openapi-base.yaml || cp openapi/openapi.yaml .openapi-base.yaml
       - uses: oasdiff/oasdiff-action/breaking@main
         with:
-          base: /tmp/base.yaml
+          # inside the workspace: the action runs in a container that sees only the checkout
+          base: .openapi-base.yaml
           revision: openapi/openapi.yaml
           fail-on: ERR
 

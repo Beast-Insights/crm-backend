@@ -90,3 +90,45 @@ export function redact(value: unknown, key?: string): unknown {
   }
   return value;
 }
+
+// URLs we log: drop user:password (VGS proxy URLs carry credentials) and redact
+// secret query parameters by name (security_key=…). Card numbers in the query are caught too.
+export function redactUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return redactString(raw);
+  }
+  url.username = '';
+  url.password = '';
+  for (const [key, value] of [...url.searchParams.entries()]) {
+    const cleaned = redact(value, key);
+    url.searchParams.set(key, typeof cleaned === 'string' ? cleaned : String(cleaned));
+  }
+  return url.toString();
+}
+
+// Turns any message body into a JSON value (NOT redacted; loggers redact it).
+// JSON stays JSON; form and query-string bodies (NMI answers with key=value&…) become
+// objects; anything else is kept as text under "_raw".
+export function parseBody(text: string, contentType?: string | null): unknown {
+  if (text === '') {
+    return null;
+  }
+  const type = contentType?.toLowerCase() ?? '';
+  if (type.includes('json')) {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return { _raw: text };
+    }
+  }
+  if (
+    type.includes('x-www-form-urlencoded') ||
+    /^[\w.[\]-]+=[^\s<]*(&[\w.[\]-]+=[^\s<]*)*$/.test(text)
+  ) {
+    return Object.fromEntries(new URLSearchParams(text));
+  }
+  return { _raw: text };
+}
