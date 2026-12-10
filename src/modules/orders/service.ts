@@ -705,7 +705,24 @@ export async function adjustSale(
     if (!(error instanceof ProviderCallError)) {
       throw error;
     }
-    await withClient(db, ctx.clientId, (tx) => resolveTransaction(tx, started.id, UNKNOWN_RESULT));
+    // no answer: unknown, never re-sent; it still counts against the refund cap
+    await withClient(db, ctx.clientId, async (tx) => {
+      await resolveTransaction(tx, started.id, UNKNOWN_RESULT);
+      await writeEvent(tx, ctx, {
+        eventType: 'transaction.unknown',
+        entityType: 'transaction',
+        entityId: started.id,
+        orderId: started.sale.order_id,
+        reasonCode: body.reason_code,
+        payload: {
+          kind,
+          amount: started.amount,
+          sale_id: saleId,
+          outbound_request_id: error.outboundRequestId,
+        },
+      });
+    });
+    ctx.log.warn({ transactionId: started.id, kind }, `${kind} result unknown`);
     return { httpStatus: 202, order: await getOrder(db, ctx, started.sale.order_id) };
   }
 

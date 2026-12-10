@@ -19,7 +19,8 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 3. **The CVV is never stored.** `tok_cvv` lives only in memory for the checkout request. VGS drops it after about 1 hour. After that, leave `cvv` out; never send an expired alias.
 4. **Retries on another MID send no CVV** until our PCI assessor (QSA) confirms reuse is allowed.
 5. **Rebills and other merchant-initiated charges** send `initiated_by=merchant`, `stored_credential_indicator=used` and `initial_transaction_id=<first sale's NMI id>`, and no CVV. NMI returns no network transaction id, so the anchor is NMI's id per NMI account.
-6. **Refund cap:** lock the sale row and check that refunded so far + this refund ≤ the sale amount.
+6. **Refund cap:** lock the sale row and check that refunded so far + this refund ≤ the sale amount. A refund or void whose result is `unknown` still counts.
+7. **An answer we can't read is no answer.** If NMI's reply has no `response` of 1, 2 or 3, the payment is `unknown` (202), never `failed`: a void we once misread as failed had in fact gone through.
 
 ## NMI sandbox facts (9 Dec 2026)
 
@@ -29,4 +30,7 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 | Sandbox approves expired cards, CVV and AVS mismatches                                                                                                              | Don't test decline logic on those. Use amount 0.50 for a decline                                    |
 | Webhooks: header `Webhook-Signature: t=<nonce>,s=<sig>`, HMAC-SHA256 of `nonce.body`                                                                                | Verify before storing. Dedupe on `event_id`                                                         |
 | Void works once, only before settlement                                                                                                                             | Then refund                                                                                         |
+| A void (and a capture) answers with the **sale's** `transactionid`; so does a refused void. Refunds get a new id                                                    | `provider_txn_id` is unique only per approved row and payment type                                  |
+| Answers are `text/html` `key=value&…`, with **unencoded spaces** (`responsetext=Transaction Void Successful`)                                                       | The parser accepts spaces in values                                                                 |
+| A vault gives one card one alias, so the same card under two customers has the same token                                                                           | Card tokens are unique per saved card, not per client                                               |
 | `email` triggers NMI receipts                                                                                                                                       | Don't send it; receipts are off on live accounts                                                    |
