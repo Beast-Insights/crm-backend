@@ -93,3 +93,26 @@ export async function findProviderAccount(tx: Tx, providerAccountId: string) {
     .where('id', '=', providerAccountId)
     .executeTakeFirst();
 }
+
+// One MID with its provider account (for a charge on the MID an earlier sale used)
+export async function findMid(tx: Tx, midId: string) {
+  return tx
+    .selectFrom('merchant.mids as m')
+    .innerJoin('merchant.provider_accounts as a', (j) =>
+      j.onRef('a.client_id', '=', 'm.client_id').onRef('a.id', '=', 'm.provider_account_id'),
+    )
+    .select([
+      'm.id as mid_id',
+      'm.name as mid_name',
+      'm.external_ref',
+      'm.descriptor',
+      'm.status',
+      'a.id as provider_account_id',
+      'a.provider_code',
+      'a.api_base_url',
+      'a.credentials_secret_ref',
+      'a.status as account_status',
+    ])
+    .where('m.id', '=', midId)
+    .executeTakeFirst();
+}

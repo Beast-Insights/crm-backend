@@ -1,6 +1,7 @@
-import { sql } from 'kysely';
+import { type Insertable, sql } from 'kysely';
 
 import type { Tx } from '../../platform/db.js';
+import type { DB } from '../../platform/db-types.js';
 
 // SQL for crm.customers, crm.addresses, crm.payment_methods, crm.payment_method_tokens.
 
@@ -235,4 +236,94 @@ export async function findCustomersByIds(tx: Tx, ids: string[]) {
     return [];
   }
   return tx.selectFrom('crm.customers').select(CUSTOMER_COLUMNS).where('id', 'in', ids).execute();
+}
+
+// ---- blocklist ----------------------------------------------------------------------
+
+export type BlocklistKeys = {
+  appliesTo: string;
+  campaignId: string;
+  productIds: string[];
+  customerId: string;
+  email: string;
+  emailDomain: string;
+  phone: string | null;
+  ip: string | null;
+  fingerprint: string | null;
+  fingerprintScope: string | null;
+  bin: string | null;
+  binLast4: string | null;
+  addressHash: string | null;
+};
+
+// Active entries that match any of the keys, for this stage and scope. Block entries first.
+export async function findBlocklistMatches(tx: Tx, keys: BlocklistKeys) {
+  const products = keys.productIds.length > 0 ? keys.productIds : [null];
+  const { rows } = await sql<{ id: string; match_type: string; action: 'block' | 'review' }>`
+    SELECT id, match_type, action
+    FROM crm.blocklist_entries
+    WHERE deactivated_at IS NULL
+      AND ${keys.appliesTo} = ANY (applies_to)
+      AND (scope_type = 'all'
+        OR (scope_type = 'campaign' AND scope_id = ${keys.campaignId}::uuid)
+        OR (scope_type = 'product' AND scope_id IN (${sql.join(products.map((p) => sql`${p}::uuid`))})))
+      AND (
+           (match_type = 'customer' AND customer_id = ${keys.customerId}::uuid)
+        OR (match_type = 'email' AND value_normalized = ${keys.email})
+        OR (match_type = 'email_domain' AND value_normalized = ${keys.emailDomain})
+        OR (match_type = 'phone' AND value_normalized = ${keys.phone})
+        OR (match_type = 'ip' AND value_normalized = host(${keys.ip}::inet))
+        OR (match_type = 'ip_range' AND ip_range >>= ${keys.ip}::inet)
+        OR (match_type = 'card_fingerprint' AND value_normalized = ${keys.fingerprint}
+            AND fingerprint_scope = ${keys.fingerprintScope})
+        OR (match_type = 'card_bin' AND ${keys.bin} LIKE value_normalized || '%')
+        OR (match_type = 'card_bin_range' AND left(${keys.bin}, length(bin_from)) BETWEEN bin_from AND bin_to)
+        OR (match_type = 'card_bin_last4' AND value_normalized = ${keys.binLast4})
+        OR (match_type = 'address_hash' AND value_normalized = ${keys.addressHash})
+      )
+    ORDER BY (action = 'block') DESC, created_at`.execute(tx);
+  return rows;
+}
+
+export async function insertBlocklistHits(
+  tx: Tx,
+  rows: Insertable<DB['platform.blocklist_hits']>[],
+) {
+  if (rows.length > 0) {
+    await tx.insertInto('platform.blocklist_hits').values(rows).execute();
+  }
+}
+
+export async function findCustomerStatus(tx: Tx, id: string) {
+  const row = await tx
+    .selectFrom('crm.customers')
+    .select('status')
+    .where('id', '=', id)
+    .executeTakeFirst();
+  return row?.status;
+}
+
+// A saved card as a later charge needs it: the stored alias and the card's details
+export async function findCardForCharge(tx: Tx, paymentMethodId: string, tokenId: string) {
+  return tx
+    .selectFrom('crm.payment_methods as pm')
+    .innerJoin('crm.payment_method_tokens as t', (j) =>
+      j.onRef('t.client_id', '=', 'pm.client_id').onRef('t.payment_method_id', '=', 'pm.id'),
+    )
+    .select([
+      'pm.id',
+      'pm.status',
+      'pm.bin',
+      'pm.last4',
+      'pm.brand',
+      'pm.exp_month',
+      'pm.exp_year',
+      'pm.fingerprint',
+      'pm.fingerprint_scope',
+      't.id as token_id',
+      't.token',
+    ])
+    .where('pm.id', '=', paymentMethodId)
+    .where('t.id', '=', tokenId)
+    .executeTakeFirst();
 }

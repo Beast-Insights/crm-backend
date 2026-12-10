@@ -8,6 +8,7 @@ import {
   findCampaign,
   findCampaignMids,
   findCampaignOffers,
+  findMid,
   findProviderAccount,
 } from './repo.js';
 import type { CampaignResponse } from './schemas.js';
@@ -120,4 +121,53 @@ export async function providerAccountInTx(tx: Tx, providerAccountId: string) {
     throw new AppError('PROVIDER_ACCOUNT_NOT_FOUND', 500, 'Provider account not found');
   }
   return account;
+}
+
+export type UpsellPlan = {
+  campaignOfferId: string;
+  offerId: string;
+  offerCycleId: string;
+  productId: string;
+  unitPriceAmount: number;
+  currency: string;
+};
+
+// An upsell offer of the campaign, with its first-cycle price
+export async function planUpsellInTx(
+  tx: Tx,
+  campaignId: string,
+  offerId: string,
+): Promise<UpsellPlan> {
+  const offer = (await findCampaignOffers(tx, [campaignId])).find((o) => o.offer_id === offerId);
+  if (offer?.role !== 'upsell') {
+    throw new AppError('OFFER_NOT_ALLOWED', 400, 'This offer is not an upsell of the campaign', {
+      field: 'offer_id',
+    });
+  }
+  return {
+    campaignOfferId: offer.campaign_offer_id,
+    offerId: offer.offer_id,
+    offerCycleId: offer.offer_cycle_id,
+    productId: offer.product_id,
+    unitPriceAmount: offer.price_amount,
+    currency: offer.currency,
+  };
+}
+
+// The MID an earlier sale used, if it can still take charges
+export async function activeMidInTx(tx: Tx, midId: string): Promise<MidChoice> {
+  const mid = await findMid(tx, midId);
+  if (mid?.status !== 'active' || mid.account_status !== 'active') {
+    throw new AppError('MID_UNAVAILABLE', 409, 'The payment account of this order is not active');
+  }
+  return {
+    midId: mid.mid_id,
+    midName: mid.mid_name,
+    processorId: mid.external_ref,
+    descriptor: mid.descriptor,
+    providerAccountId: mid.provider_account_id,
+    providerCode: mid.provider_code,
+    apiBaseUrl: mid.api_base_url,
+    credentialsSecretRef: mid.credentials_secret_ref,
+  };
 }

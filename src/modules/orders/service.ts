@@ -18,20 +18,32 @@ import { fromMinorUnits, toMinorUnits } from '../../platform/money.js';
 import { ProviderCallError } from '../../platform/provider-http.js';
 import { toPublicId } from '../../platform/public-id.js';
 import { resolveSecret } from '../../platform/secrets.js';
-import { type MidChoice, planOrderInTx, providerAccountInTx } from '../catalog/service.js';
+import {
+  activeMidInTx,
+  type MidChoice,
+  planOrderInTx,
+  planUpsellInTx,
+  providerAccountInTx,
+} from '../catalog/service.js';
 import {
   attachCardInTx,
+  cardForChargeInTx,
   type CardOnCustomer,
+  checkBlocklistInTx,
   customersInTx,
   markCardOnFileInTx,
   paymentMethodsInTx,
   upsertCustomerForOrderInTx,
 } from '../customers/service.js';
 import {
+  addToOrderTotals,
+  countOrderItems,
+  findApprovedInitialSale,
   findOrder,
   findOrderItems,
   findOrderPaymentMethods,
   findReasonCode,
+  findSaleReversals,
   findTransaction,
   findTransactions,
   findUnresolvedTransactions,
@@ -44,11 +56,13 @@ import {
   resolveTransaction,
   searchOrders,
   setItemsStatus,
+  setItemStatus,
   setOrderStatus,
   sumRefunded,
   type TransactionResult,
 } from './repo.js';
 import type {
+  AddUpsellBody,
   CreateOrderBody,
   ListOrdersQuery,
   OrderResponse,
@@ -214,8 +228,46 @@ export async function createOrder(
       customerId: customer.customerId,
       payload: { total_amount: subtotal, currency: plan.currency },
     });
-    return { customer, paymentMethod, orderItemId };
+
+    // the blocklist, before anything is sent: a block rejects the order here
+    const screen = await checkBlocklistInTx(tx, ctx, {
+      stage: 'checkout',
+      appliesTo: plan.offerKind === 'one_time' ? 'straight_sale' : 'initial',
+      campaignId: plan.campaignId,
+      productIds: [plan.productId],
+      customerId: customer.customerId,
+      orderId,
+      email: body.customer.email,
+      phone: body.customer.phone ?? null,
+      country: body.billing_address.country,
+      ip: body.context?.ip ?? null,
+      card: {
+        bin: details.bin,
+        last4: details.last4,
+        fingerprint: details.fingerprint,
+        fingerprintScope: details.fingerprint ? 'vgs' : null,
+      },
+      address: body.billing_address,
+    });
+    if (screen.outcome === 'blocked') {
+      await setOrderStatus(tx, orderId, 'rejected');
+      await setItemsStatus(tx, orderId, 'cancelled');
+      await writeEvent(tx, ctx, {
+        eventType: 'order.rejected',
+        entityType: 'order',
+        entityId: orderId,
+        orderId,
+        customerId: customer.customerId,
+        payload: { reason: screen.reason, match_types: screen.matchTypes },
+      });
+    }
+    return { customer, paymentMethod, orderItemId, blocked: screen.outcome === 'blocked' };
   });
+
+  if (created.blocked) {
+    ctx.log.info({ orderId }, 'order rejected by the blocklist; nothing sent');
+    return { httpStatus: 201, order: await getOrder(db, ctx, orderId) };
+  }
 
   if (plan.mids.length === 0) {
     await withClient(db, ctx.clientId, async (tx) => {
@@ -443,6 +495,236 @@ async function markOrderUnpaid(
     entityId: orderId,
     orderId,
     customerId,
+  });
+}
+
+// POST /v1/orders/{id}/upsells (ORDERS-API A4). Charges an upsell offer on the card and MID
+// of the order's approved first sale. No CVV (it is never kept after the first charge),
+// marked as a stored-card charge the customer started, linked to the first sale's NMI id.
+// A declined upsell fails only its item; the order stays approved. Never cascaded.
+export async function addUpsell(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  orderId: string,
+  body: AddUpsellBody,
+): Promise<{ httpStatus: 201 | 202; order: OrderResponse }> {
+  const { db } = deps;
+  const itemId = uuidv7();
+  const transactionId = uuidv7();
+  const started = await withClient(db, ctx.clientId, async (tx) => {
+    const order = await findOrder(tx, orderId);
+    if (!order) {
+      throw new AppError('ORDER_NOT_FOUND', 404, 'Order not found');
+    }
+    const first = await findApprovedInitialSale(tx, orderId);
+    if (order.status !== 'approved' || !first?.provider_txn_id || !first.payment_method_id) {
+      throw new AppError('ORDER_NOT_PAID', 409, 'Upsells can be added only to a paid order');
+    }
+    const plan = await planUpsellInTx(tx, order.campaign_id, body.offer_id);
+    if (plan.currency !== order.currency) {
+      throw new AppError('CURRENCY_MISMATCH', 400, `This order is in ${order.currency}`);
+    }
+    const mid = await activeMidInTx(tx, first.mid_id);
+    const card = await cardForChargeInTx(
+      tx,
+      first.payment_method_id,
+      first.payment_method_token_id ?? '',
+    );
+    const customer = (await customersInTx(tx, [order.customer_id])).get(order.customer_id);
+    if (!customer) {
+      throw new Error('order without customer');
+    }
+    const billing = (order.billing_address_snapshot ?? {}) as Record<string, string | null>;
+    const amount = plan.unitPriceAmount * body.quantity;
+
+    const screen = await checkBlocklistInTx(tx, ctx, {
+      stage: 'upsell',
+      appliesTo: 'upsell',
+      campaignId: order.campaign_id,
+      productIds: [plan.productId],
+      customerId: order.customer_id,
+      orderId,
+      email: customer.email,
+      phone: customer.phone,
+      country: billing.country ?? '',
+      ip: order.ip,
+      card,
+      address: {
+        line1: billing.line1 ?? '',
+        line2: billing.line2,
+        city: billing.city ?? '',
+        region: billing.region,
+        postal_code: billing.postal_code ?? '',
+        country: billing.country ?? '',
+      },
+    });
+    const blocked = screen.outcome === 'blocked';
+    await insertOrderItem(tx, {
+      client_id: ctx.clientId,
+      id: itemId,
+      order_id: orderId,
+      campaign_offer_id: plan.campaignOfferId,
+      offer_id: plan.offerId,
+      offer_cycle_id: plan.offerCycleId,
+      product_id: plan.productId,
+      role: 'upsell',
+      position: await countOrderItems(tx, orderId),
+      quantity: body.quantity,
+      unit_price_amount: plan.unitPriceAmount,
+      total_amount: amount,
+      currency: order.currency,
+      status: blocked ? 'cancelled' : 'pending',
+    });
+    await writeEvent(tx, ctx, {
+      eventType: blocked ? 'order_item.rejected' : 'order_item.added',
+      entityType: 'order_item',
+      entityId: itemId,
+      orderId,
+      customerId: order.customer_id,
+      payload: {
+        role: 'upsell',
+        amount,
+        ...(screen.outcome === 'blocked' ? { match_types: screen.matchTypes } : {}),
+      },
+    });
+    if (blocked) {
+      return null;
+    }
+
+    // the charge row and the idempotency checkpoint commit before anything is sent
+    await insertTransaction(tx, {
+      client_id: ctx.clientId,
+      id: transactionId,
+      order_id: orderId,
+      order_item_id: itemId,
+      transaction_type: 'sale',
+      charge_role: 'upsell',
+      root_transaction_id: transactionId,
+      attempt_no: 1,
+      payment_method_id: card.paymentMethodId,
+      payment_method_token_id: card.tokenId,
+      provider_account_id: mid.providerAccountId,
+      mid_id: mid.midId,
+      amount,
+      currency: order.currency,
+      initiated_by: 'customer',
+      cof_type: 'cit_stored',
+      is_cvv_sent: false,
+      initial_provider_txn_id_sent: first.provider_txn_id,
+      source: 'api',
+      card_bin: card.bin,
+      card_last4: card.last4,
+      card_brand: card.brand,
+      descriptor_sent: mid.descriptor,
+      idempotency_key: ctx.idempotencyKey ?? null,
+      actor_api_key_id: ctx.actor.type === 'api_key' ? ctx.actor.id : null,
+      actor_user_id: ctx.actor.type === 'user' ? ctx.actor.id : null,
+    });
+    await markChargeSent(tx, ctx, transactionId);
+    return { order, first, mid, card, customer, billing, amount };
+  });
+
+  if (!started) {
+    ctx.log.info({ orderId, itemId }, 'upsell rejected by the blocklist; nothing sent');
+    return { httpStatus: 201, order: await getOrder(db, ctx, orderId) };
+  }
+
+  let result: NmiResult;
+  try {
+    result = await nmiSale(
+      db,
+      ctx,
+      nmiAccount(started.mid, deps.env),
+      {
+        transactionId,
+        processorId: started.mid.processorId,
+        amount: started.amount,
+        currency: started.order.currency,
+        panAlias: started.card.token,
+        cvvAlias: null,
+        expMonth: started.card.expMonth,
+        expYear: started.card.expYear,
+        billing: {
+          firstName: started.customer.first_name ?? '',
+          lastName: started.customer.last_name ?? '',
+          line1: started.billing.line1 ?? '',
+          line2: started.billing.line2 ?? null,
+          city: started.billing.city ?? '',
+          region: started.billing.region ?? null,
+          postalCode: started.billing.postal_code ?? '',
+          country: started.billing.country ?? '',
+          phone: started.customer.phone,
+        },
+        ip: started.order.ip,
+        initiatedBy: 'customer',
+        storedCredential: 'used',
+        initialProviderTxnId: started.first.provider_txn_id,
+      },
+      deps.vgs.outbound,
+    );
+  } catch (error) {
+    if (!(error instanceof ProviderCallError)) {
+      throw error;
+    }
+    // no answer: unknown, never re-sent; the status checker settles it
+    await withClient(db, ctx.clientId, async (tx) => {
+      await resolveTransaction(tx, transactionId, UNKNOWN_RESULT);
+      await writeEvent(tx, ctx, {
+        eventType: 'transaction.unknown',
+        entityType: 'transaction',
+        entityId: transactionId,
+        orderId,
+        payload: { charge_role: 'upsell', outbound_request_id: error.outboundRequestId },
+      });
+    });
+    ctx.log.warn({ orderId, transactionId }, 'upsell result unknown');
+    return { httpStatus: 202, order: await getOrder(db, ctx, orderId) };
+  }
+
+  await withClient(db, ctx.clientId, async (tx) => {
+    await resolveTransaction(tx, transactionId, resultColumns(result));
+    await writeEvent(tx, ctx, {
+      eventType: `transaction.${result.status}`,
+      entityType: 'transaction',
+      entityId: transactionId,
+      orderId,
+      customerId: started.order.customer_id,
+      payload: {
+        amount: started.amount,
+        charge_role: 'upsell',
+        decline_code: result.declineCode,
+      },
+    });
+    await recordUpsellResult(tx, ctx, {
+      orderId,
+      itemId,
+      customerId: started.order.customer_id,
+      amount: started.amount,
+      status: result.status,
+    });
+  });
+  ctx.log.info({ orderId, transactionId, status: result.status }, 'upsell answered');
+  return { httpStatus: 201, order: await getOrder(db, ctx, orderId) };
+}
+
+// An upsell's result: paid adds it to the order's total; a decline fails only its item
+async function recordUpsellResult(
+  tx: Tx,
+  ctx: Ctx,
+  upsell: { orderId: string; itemId: string; customerId: string; amount: number; status: string },
+) {
+  const paid = upsell.status === 'approved';
+  await setItemStatus(tx, upsell.itemId, paid ? 'paid' : 'failed');
+  if (paid) {
+    await addToOrderTotals(tx, upsell.orderId, upsell.amount);
+  }
+  await writeEvent(tx, ctx, {
+    eventType: paid ? 'order_item.paid' : 'order_item.failed',
+    entityType: 'order_item',
+    entityId: upsell.itemId,
+    orderId: upsell.orderId,
+    customerId: upsell.customerId,
+    payload: { role: 'upsell', amount: upsell.amount },
   });
 }
 
@@ -685,9 +967,9 @@ async function startAdjustment(
   return { id, sale, amount };
 }
 
-// A refund's or void's result, once recorded on its row: its event, and the order's status.
-// The refunded total counts refunds still waiting (as the cap does), so "refunded" means
-// nothing more can be refunded.
+// A refund's or void's result, once recorded on its row: its event, the sale's item, and the
+// order's status across ALL its sales (a fully refunded upsell leaves the order only
+// partially refunded). Reversed totals count refunds still waiting, as the cap does.
 async function recordAdjustmentResult(
   tx: Tx,
   ctx: Ctx,
@@ -696,7 +978,7 @@ async function recordAdjustmentResult(
     id: string;
     orderId: string;
     saleId: string;
-    saleAmount: number;
+    saleItemId: string | null;
     amount: number;
     reasonCode: string | null;
   },
@@ -714,13 +996,17 @@ async function recordAdjustmentResult(
   if (status !== 'approved') {
     return;
   }
-  const remaining = adj.saleAmount - (await sumRefunded(tx, adj.saleId));
-  const orderStatus =
-    adj.kind === 'void' ? 'voided' : remaining === 0 ? 'refunded' : 'partially_refunded';
-  await setOrderStatus(tx, adj.orderId, orderStatus);
-  if (orderStatus !== 'partially_refunded') {
-    await setItemsStatus(tx, adj.orderId, adj.kind === 'void' ? 'cancelled' : 'refunded');
+  const sales = await findSaleReversals(tx, adj.orderId);
+  const sale = sales.find((s) => s.id === adj.saleId);
+  if (sale && adj.saleItemId && sale.reversed >= sale.amount) {
+    await setItemStatus(tx, adj.saleItemId, sale.voided ? 'cancelled' : 'refunded');
   }
+  const orderStatus = sales.every((s) => s.voided)
+    ? 'voided'
+    : sales.every((s) => s.reversed >= s.amount)
+      ? 'refunded'
+      : 'partially_refunded';
+  await setOrderStatus(tx, adj.orderId, orderStatus);
 }
 
 // POST /v1/transactions/{id}/refund and /void. A refund or void is its own transaction row,
@@ -802,7 +1088,7 @@ export async function adjustSale(
         id: started.id,
         orderId: started.sale.order_id,
         saleId,
-        saleAmount: started.sale.amount,
+        saleItemId: started.sale.order_item_id,
         amount: started.amount,
         reasonCode: body.reason_code,
       },
@@ -1033,6 +1319,16 @@ async function recordFinding(
         ...found,
       },
     });
+    if (txn.charge_role === 'upsell' && txn.order_item_id) {
+      await recordUpsellResult(tx, ctx, {
+        orderId: txn.order_id,
+        itemId: txn.order_item_id,
+        customerId: order.customer_id,
+        amount: txn.amount,
+        status,
+      });
+      return true;
+    }
     // the order follows only while it still waits on this payment; nothing is ever re-sent
     if (order.status === 'pending') {
       if (status === 'approved') {
@@ -1058,7 +1354,7 @@ async function recordFinding(
       id: txn.id,
       orderId: txn.order_id,
       saleId: sale.id,
-      saleAmount: sale.amount,
+      saleItemId: sale.order_item_id,
       amount: txn.amount,
       reasonCode: txn.reason_code,
     },

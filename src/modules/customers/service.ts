@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { CardDetails } from '../../adapters/vgs/vgs.js';
 import type { Ctx } from '../../platform/context.js';
 import { type Db, type Tx, withClient } from '../../platform/db.js';
@@ -7,12 +9,16 @@ import { uuidv7 } from '../../platform/ids.js';
 import { toPublicId } from '../../platform/public-id.js';
 import {
   findAddresses,
+  findBlocklistMatches,
+  findCardForCharge,
   findCustomer,
   findCustomersByIds,
+  findCustomerStatus,
   findPaymentMethodByToken,
   findPaymentMethods,
   findPaymentMethodsByIds,
   insertAddress,
+  insertBlocklistHits,
   insertPaymentMethod,
   insertToken,
   searchCustomers,
@@ -283,5 +289,177 @@ function toPaymentMethod(
     funding: row.funding,
     status: row.status,
     created_at: row.created_at.toISOString(),
+  };
+}
+
+// ---- blocklist ----------------------------------------------------------------------
+// Checked before every charge (docs/PAYMENTS.md). `block` stops it: nothing is sent.
+// `review` lets it through and records the hit as flagged. A customer whose status is
+// `blocked` is refused as well.
+//
+// How values are stored in crm.blocklist_entries.value_normalized (SCHEMA-SPEC §5), and
+// matched here: email lower-case; email_domain the part after @; phone E.164; ip as Postgres
+// host(inet); card_bin a 6–8 digit prefix; card_bin_last4 `<first 6>:<last 4>`;
+// address_hash sha256 of the normalised billing address (normalizedAddressHash).
+
+export type BlocklistStage = 'checkout' | 'upsell';
+
+export type BlocklistInput = {
+  stage: BlocklistStage;
+  // which charges an entry applies to: initial, straight_sale, upsell (entries' applies_to)
+  appliesTo: 'initial' | 'straight_sale' | 'upsell';
+  campaignId: string;
+  productIds: string[];
+  customerId: string;
+  orderId: string;
+  email: string;
+  phone: string | null;
+  country: string;
+  ip: string | null;
+  card: { bin: string; last4: string; fingerprint: string | null; fingerprintScope: string | null };
+  address: AddressInput;
+};
+
+export type BlocklistResult =
+  | { outcome: 'clear' }
+  | { outcome: 'flagged'; matchTypes: string[] }
+  | { outcome: 'blocked'; reason: 'blocklist' | 'customer_blocked'; matchTypes: string[] };
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+// E.164 when we can tell the country code; otherwise null (never matched)
+export function normalizePhone(phone: string | null, country: string): string | null {
+  if (!phone) {
+    return null;
+  }
+  const digits = phone.replace(/\D/g, '');
+  if (phone.trim().startsWith('+')) {
+    return digits.length >= 8 ? `+${digits}` : null;
+  }
+  if (country === 'US' || country === 'CA') {
+    if (digits.length === 10) {
+      return `+1${digits}`;
+    }
+    if (digits.length === 11 && digits.startsWith('1')) {
+      return `+${digits}`;
+    }
+  }
+  return null;
+}
+
+export function normalizedAddressHash(address: AddressInput): string {
+  const parts = [
+    address.line1,
+    address.line2 ?? '',
+    address.city,
+    address.region ?? '',
+    address.postal_code,
+    address.country,
+  ].map((part) => part.trim().toLowerCase().replace(/\s+/g, ' '));
+  return createHash('sha256').update(parts.join('|')).digest('hex');
+}
+
+export async function checkBlocklistInTx(
+  tx: Tx,
+  ctx: Ctx,
+  input: BlocklistInput,
+): Promise<BlocklistResult> {
+  const email = normalizeEmail(input.email);
+  const matches = await findBlocklistMatches(tx, {
+    appliesTo: input.appliesTo,
+    campaignId: input.campaignId,
+    productIds: input.productIds,
+    customerId: input.customerId,
+    email,
+    emailDomain: email.slice(email.lastIndexOf('@') + 1),
+    phone: normalizePhone(input.phone, input.country),
+    ip: input.ip,
+    fingerprint: input.card.fingerprint,
+    fingerprintScope: input.card.fingerprintScope,
+    bin: input.card.bin,
+    binLast4: `${input.card.bin.slice(0, 6)}:${input.card.last4}`,
+    addressHash: normalizedAddressHash(input.address),
+  });
+  const customerBlocked = (await findCustomerStatus(tx, input.customerId)) === 'blocked';
+  if (matches.length === 0 && !customerBlocked) {
+    return { outcome: 'clear' };
+  }
+
+  const blocked = customerBlocked || matches.some((m) => m.action === 'block');
+  await insertBlocklistHits(
+    tx,
+    matches.map((m) => ({
+      client_id: ctx.clientId,
+      id: uuidv7(),
+      blocklist_entry_id: m.id,
+      stage: input.stage,
+      order_id: input.orderId,
+      customer_id: input.customerId,
+      outcome: m.action === 'block' ? 'blocked' : 'flagged',
+    })),
+  );
+  const matchTypes = [
+    ...new Set([
+      ...(customerBlocked ? ['customer_status'] : []),
+      ...matches.map((m) => m.match_type),
+    ]),
+  ];
+  await writeEvent(tx, ctx, {
+    eventType: blocked ? 'blocklist.blocked' : 'blocklist.flagged',
+    entityType: 'order',
+    entityId: input.orderId,
+    orderId: input.orderId,
+    customerId: input.customerId,
+    payload: { stage: input.stage, match_types: matchTypes, entry_ids: matches.map((m) => m.id) },
+  });
+  if (blocked) {
+    return {
+      outcome: 'blocked',
+      reason: matches.some((m) => m.action === 'block') ? 'blocklist' : 'customer_blocked',
+      matchTypes,
+    };
+  }
+  return { outcome: 'flagged', matchTypes };
+}
+
+export type CardForCharge = {
+  paymentMethodId: string;
+  tokenId: string;
+  token: string;
+  bin: string;
+  last4: string;
+  brand: string;
+  expMonth: number;
+  expYear: number;
+  fingerprint: string | null;
+  fingerprintScope: string | null;
+};
+
+// A saved card for a charge without the customer typing it again (upsells, later rebills)
+export async function cardForChargeInTx(
+  tx: Tx,
+  paymentMethodId: string,
+  tokenId: string,
+): Promise<CardForCharge> {
+  const card = await findCardForCharge(tx, paymentMethodId, tokenId);
+  if (card?.status !== 'active' || !card.bin || !card.last4 || !card.brand) {
+    throw new AppError('CARD_NOT_USABLE', 409, 'The saved card can no longer be charged');
+  }
+  if (card.exp_month === null || card.exp_year === null) {
+    throw new AppError('CARD_NOT_USABLE', 409, 'The saved card has no expiry date');
+  }
+  return {
+    paymentMethodId: card.id,
+    tokenId: card.token_id,
+    token: card.token,
+    bin: card.bin,
+    last4: card.last4,
+    brand: card.brand,
+    expMonth: card.exp_month,
+    expYear: card.exp_year,
+    fingerprint: card.fingerprint,
+    fingerprintScope: card.fingerprint_scope,
   };
 }

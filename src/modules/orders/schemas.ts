@@ -68,6 +68,13 @@ export const CreateOrderBody = z.strictObject({
 });
 export type CreateOrderBody = z.infer<typeof CreateOrderBody>;
 
+// POST /v1/orders/{id}/upsells: an upsell offer of the order's campaign, on the saved card
+export const AddUpsellBody = z.strictObject({
+  offer_id: idIn('offer'),
+  quantity: z.number().int().min(1).max(10).default(1),
+});
+export type AddUpsellBody = z.infer<typeof AddUpsellBody>;
+
 export const ListOrdersQuery = z.strictObject({
   customer_id: idIn('customer').optional(),
   status: z

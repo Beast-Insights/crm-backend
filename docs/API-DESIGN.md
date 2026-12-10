@@ -148,7 +148,7 @@ _Built: `/v1` and the oasdiff check. Planned: per-key dated versions and `Beast-
 
 | Group               | Endpoints                                                                                                             | Status          |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Orders              | `POST /v1/orders`, `GET /v1/orders`, `GET /v1/orders/{id}`; later `POST /v1/orders/{id}/upsells`, `/payment-attempts` | built (sandbox) |
+| Orders              | `POST /v1/orders`, `GET /v1/orders`, `GET /v1/orders/{id}`, `POST /v1/orders/{id}/upsells`; later `/payment-attempts` | built (sandbox) |
 | Refunds and voids   | `POST /v1/transactions/{id}/refund`, `POST /v1/transactions/{id}/void`                                                | built (sandbox) |
 | Customers           | `GET /v1/customers`, `GET /v1/customers/{id}`; later updates, block                                                   | built (read)    |
 | Catalog             | `GET /v1/campaigns` (with offers and prices)                                                                          | built (read)    |
