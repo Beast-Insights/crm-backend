@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Format
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (unit + integration on Postgres 16)
+        run: npm test
+      - name: OpenAPI file is up to date
+        run: |
+          npm run openapi
+          git diff --exit-code openapi/openapi.yaml || (echo "Run npm run openapi and commit openapi/openapi.yaml" && exit 1)
+      - name: Migration safety (squawk) on changed migrations
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --diff-filter=AM origin/${{ github.base_ref }}...HEAD -- 'db/migrations/*.sql')
+          [ -z "$files" ] && exit 0
+          mkdir -p /tmp/up
+          for f in $files; do sed -n '/-- migrate:up/,/-- migrate:down/p' "$f" > "/tmp/up/$(basename "$f")"; done
+          npx --yes squawk-cli@latest --config .squawk.toml /tmp/up/*.sql
+      - name: Merged migrations are never edited
+        if: github.event_name == 'pull_request'
+        run: |
+          edited=$(git diff --name-only --diff-filter=MDR origin/${{ github.base_ref }}...HEAD -- 'db/migrations/*.sql')
+          if [ -n "$edited" ]; then echo "Never edit a merged migration; add a new one: $edited"; exit 1; fi
+      - name: Build
+        run: npm run build
+
+  api-breaking-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Base version of the OpenAPI file
+        run: git fetch origin ${{ github.base_ref }} && git show origin/${{ github.base_ref }}:openapi/openapi.yaml > /tmp/base.yaml || cp openapi/openapi.yaml /tmp/base.yaml
+      - uses: oasdiff/oasdiff-action/breaking@main
+        with:
+          base: /tmp/base.yaml
+          revision: openapi/openapi.yaml
+          fail-on: ERR
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: PR title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: echo "$TITLE" | npx commitlint

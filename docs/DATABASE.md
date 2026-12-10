@@ -1,0 +1,63 @@
+# Database
+
+Postgres 16 on the Beast Insights Azure server. Each environment has its own database:
+
+| Env     | Database                                                            | Migrated by               |
+| ------- | ------------------------------------------------------------------- | ------------------------- |
+| local   | `crm_dev` on your machine                                           | you: `npm run db:migrate` |
+| tests   | `crm_test_<timestamp>`, created and dropped by every `npm test` run | the test setup            |
+| sandbox | `beast_crm_sandbox`                                                 | CI, on merge to `main`    |
+| live    | `beast_crm_live` (later)                                            | CI, with manual approval  |
+
+Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES.md`.
+
+## Migrations (dbmate)
+
+- `npm run db:new <name>` creates `db/migrations/<timestamp>_<name>.sql` with `-- migrate:up` and `-- migrate:down`.
+- Start every `up` with:
+  ```sql
+  SET LOCAL lock_timeout = '5s';
+  SET LOCAL statement_timeout = '60s';
+  ```
+- **Additive only.** Never edit or delete a merged migration. CI blocks both. Fix forward with a new migration.
+- Name every constraint and index: `<table>_<cols>_{pkey|key|fkey|idx|check}`.
+- After migrating, run `npm run db:types` and commit `src/platform/db-types.ts` and `db/schema.sql`.
+- CI runs squawk on the `up` part of new migrations.
+
+## Client isolation (RLS)
+
+- Every client table: `client_id bigint NOT NULL`, primary key `(client_id, id)`, and foreign keys `(client_id, x_id)`, so a row can't point at another client's row.
+- `SELECT platform.enable_client_rls('schema.table');` adds `ENABLE` + `FORCE` RLS and the `client_isolation` policy.
+- The app sets the client per transaction through `withClient()` (`set_config('app.client_id', …, true)`). With no client set, reads return nothing and writes fail. This is tested in `test/platform/rls.test.ts`.
+- Exceptions (documented in their migration): `access.api_keys` is not FORCE, so the `platform.find_api_key` lookup can run before the client is known.
+
+## Helpers (from the foundation migration)
+
+| Helper                                       | Use                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `platform.enable_client_rls(tbl)`            | Client isolation on a new table                                                                                              |
+| `platform.make_insert_only(tbl)`             | Insert-only table: UPDATE and DELETE fail                                                                                    |
+| `platform.set_updated_at()`                  | `BEFORE UPDATE` trigger for mutable tables                                                                                   |
+| `platform.create_monthly_partitions(tbl, n)` | Monthly partitions. Every partitioned table also gets a `DEFAULT` partition and is listed in `src/worker/jobs/partitions.ts` |
+
+## Roles
+
+Group roles (NOLOGIN), shared by every CRM database on the server (`db/roles.sql`):
+
+| Role               | Used by                                                     |
+| ------------------ | ----------------------------------------------------------- |
+| `crm_app_rw`       | API                                                         |
+| `crm_app_auth`     | API-key and login lookups (SECURITY DEFINER functions only) |
+| `crm_app_webhook`  | Inbound webhooks, before the client is known                |
+| `crm_app_worker`   | Worker                                                      |
+| `crm_ops_readonly` | People reading data                                         |
+
+Login users are per environment (`crm_sandbox_api`, `crm_sandbox_worker`, `crm_sandbox_owner`, …). Each database grants CONNECT only to its own environment's users, so a sandbox login can't open the live database.
+
+App roles get SELECT, INSERT and UPDATE, **never DELETE**. The only exceptions are listed plumbing tables, e.g. the worker deletes `platform.idempotency_keys` after 7 days.
+
+## Server facts (checked 10 Dec 2026)
+
+- PostgreSQL 16.15, Azure Flexible Server.
+- Allowed extensions: `pgcrypto`, `uuid-ossp` only. No `pg_partman`, no `btree_gist`. `pg_cron` runs only from the `postgres` database, so we don't use it.
+- Shared with the 1 TB Beast database: keep migrations and queries light.

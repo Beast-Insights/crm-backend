@@ -1,0 +1,22 @@
+import { loadConfig } from '../platform/config.js';
+import { createDb } from '../platform/db.js';
+import { createLogger } from '../platform/logger.js';
+import { createApp } from './app.js';
+
+const config = loadConfig();
+const logger = createLogger(config.LOG_LEVEL);
+const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX);
+const app = createApp({ db, logger });
+
+const server = app.listen(config.PORT, () => {
+  logger.info({ port: config.PORT, env: config.APP_ENV }, 'api listening');
+});
+
+function shutdown(): void {
+  logger.info('shutting down');
+  server.close(() => {
+    void db.destroy();
+  });
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

@@ -1,0 +1,71 @@
+{
+  "name": "crm-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/api/server.ts",
+    "worker": "tsx --env-file=.env src/worker/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/api/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:new": "dbmate --migrations-dir db/migrations new",
+    "db:migrate": "node --env-file=.env scripts/db.mjs migrate",
+    "db:rollback": "node --env-file=.env scripts/db.mjs rollback",
+    "db:types": "node --env-file=.env scripts/db.mjs types",
+    "db:roles": "node --env-file=.env scripts/db.mjs roles",
+    "openapi": "tsx --env-file-if-exists=.env scripts/openapi.ts",
+    "new:module": "node scripts/new-module.mjs",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,js,mjs}": [
+      "eslint --fix --max-warnings 0 --no-warn-ignored",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
+    "express": "^5.3.0",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "dbmate": "^2.39.0",
+    "eslint": "^10.16.0",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "eslint-plugin-unicorn": "^80.0.0",
+    "husky": "^9.1.7",
+    "kysely-codegen": "^0.20.0",
+    "lint-staged": "^16.4.0",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

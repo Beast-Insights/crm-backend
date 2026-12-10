@@ -1,0 +1,6 @@
+# https://squawkhq.com: flags migrations that lock tables or are not backward compatible.
+# CI checks only the "-- migrate:up" part (down parts run locally only).
+# dbmate runs each migration in a transaction.
+assume_in_transaction = true
+# int is right for small counters (version, attempt_count, latency_ms); ids and money are bigint.
+excluded_rules = ["prefer-bigint-over-int"]

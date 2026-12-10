@@ -1,0 +1,185 @@
+openapi: 3.1.0
+info:
+  title: Beast CRM API
+  version: 2026-12-01
+servers:
+  - url: https://api-sandbox.crm.beastinsights.com
+security:
+  - apiKey: []
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "API key: sk_test_… (sandbox) or sk_live_… (live)"
+  schemas: {}
+  parameters: {}
+paths:
+  /v1/notes:
+    post:
+      summary: Add a note to a customer, order, subscription or transaction
+      tags:
+        - Notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entity_type:
+                  type: string
+                  enum:
+                    - customer
+                    - order
+                    - subscription
+                    - transaction
+                entity_id:
+                  type: string
+                  format: uuid
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+              required:
+                - entity_type
+                - entity_id
+                - body
+              additionalProperties: false
+      responses:
+        "201":
+          description: The note
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - note
+                  id:
+                    type: string
+                    format: uuid
+                  entity_type:
+                    type: string
+                    enum:
+                      - customer
+                      - order
+                      - subscription
+                      - transaction
+                  entity_id:
+                    type: string
+                    format: uuid
+                  body:
+                    type: string
+                  author:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                        enum:
+                          - user
+                          - api_key
+                      id:
+                        type: string
+                        format: uuid
+                    required:
+                      - type
+                      - id
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - entity_type
+                  - entity_id
+                  - body
+                  - author
+                  - created_at
+    get:
+      summary: List the notes on one entity, newest first
+      tags:
+        - Notes
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - customer
+              - order
+              - subscription
+              - transaction
+          required: true
+          name: entity_type
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: entity_id
+          in: query
+      responses:
+        "200":
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - list
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        object:
+                          type: string
+                          enum:
+                            - note
+                        id:
+                          type: string
+                          format: uuid
+                        entity_type:
+                          type: string
+                          enum:
+                            - customer
+                            - order
+                            - subscription
+                            - transaction
+                        entity_id:
+                          type: string
+                          format: uuid
+                        body:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            type:
+                              type: string
+                              enum:
+                                - user
+                                - api_key
+                            id:
+                              type: string
+                              format: uuid
+                          required:
+                            - type
+                            - id
+                        created_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - object
+                        - id
+                        - entity_type
+                        - entity_id
+                        - body
+                        - author
+                        - created_at
+                required:
+                  - object
+                  - data
+webhooks: {}

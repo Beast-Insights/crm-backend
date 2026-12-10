@@ -1,0 +1,9 @@
+# Changes here need the lead's review (database, platform, request pipeline, money).
+/db/                     @gshubham0022
+/src/platform/           @gshubham0022
+/src/api/middleware/     @gshubham0022
+/src/modules/orders/     @gshubham0022
+/src/modules/refunds/    @gshubham0022
+/src/modules/resolver/   @gshubham0022
+/src/modules/users/      @gshubham0022
+/.github/                @gshubham0022

@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+package-lock.json
+db/schema.sql
+openapi/openapi.yaml
+src/platform/db-types.ts
+templates
