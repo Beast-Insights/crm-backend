@@ -1603,6 +1603,572 @@ paths:
                   - transactions
                   - can_retry
                   - needs_new_card
+  /v1/orders/{id}/upsells:
+    post:
+      summary: Add an upsell to a paid order and charge it on the order's saved card
+        (no card details sent)
+      tags:
+        - Orders
+      parameters:
+        - schema:
+            type: string
+            pattern: ^ord_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                offer_id:
+                  type: string
+                  pattern: ^off_[0-9a-f]{32}$
+                quantity:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 1
+              required:
+                - offer_id
+              additionalProperties: false
+      responses:
+        "201":
+          description: "Processed: read the new item's status (paid, failed, or cancelled
+            by the blocklist)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - order
+                  id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  order_no:
+                    type: integer
+                  client_order_ref:
+                    type:
+                      - string
+                      - "null"
+                  status:
+                    type: string
+                    enum:
+                      - pending
+                      - approved
+                      - declined
+                      - partially_refunded
+                      - refunded
+                      - voided
+                      - cancelled
+                      - rejected
+                      - failed
+                  currency:
+                    type: string
+                  total_amount:
+                    type: string
+                  customer:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^cus_[0-9a-f]{32}$
+                      customer_no:
+                        type: string
+                      email:
+                        type: string
+                      first_name:
+                        type:
+                          - string
+                          - "null"
+                      last_name:
+                        type:
+                          - string
+                          - "null"
+                    required:
+                      - id
+                      - customer_no
+                      - email
+                      - first_name
+                      - last_name
+                  payment_method:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^pm_[0-9a-f]{32}$
+                      display_label:
+                        type: string
+                      brand:
+                        type: string
+                      last4:
+                        type: string
+                      exp_month:
+                        type: integer
+                      exp_year:
+                        type: integer
+                    required:
+                      - id
+                      - display_label
+                      - brand
+                      - last4
+                      - exp_month
+                      - exp_year
+                  placed_at:
+                    type: string
+                    format: date-time
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  subtotal_amount:
+                    type: string
+                  shipping_amount:
+                    type: string
+                  tax_amount:
+                    type: string
+                  billing_address:
+                    type:
+                      - object
+                      - "null"
+                    additionalProperties:
+                      type:
+                        - string
+                        - "null"
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^oi_[0-9a-f]{32}$
+                        offer_id:
+                          type: string
+                          pattern: ^off_[0-9a-f]{32}$
+                        product_name:
+                          type: string
+                        role:
+                          type: string
+                          enum:
+                            - main
+                            - upsell
+                        status:
+                          type: string
+                        quantity:
+                          type: integer
+                        total_amount:
+                          type: string
+                      required:
+                        - id
+                        - offer_id
+                        - product_name
+                        - role
+                        - status
+                        - quantity
+                        - total_amount
+                  transactions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        object:
+                          type: string
+                          enum:
+                            - transaction
+                        id:
+                          type: string
+                          pattern: ^txn_[0-9a-f]{32}$
+                        type:
+                          type: string
+                          enum:
+                            - sale
+                            - refund
+                            - void
+                        status:
+                          type: string
+                          enum:
+                            - pending
+                            - requires_action
+                            - processing
+                            - unknown
+                            - approved
+                            - declined
+                            - failed
+                            - cancelled
+                        amount:
+                          type: string
+                        currency:
+                          type: string
+                        attempt_no:
+                          type: integer
+                        retry_kind:
+                          type:
+                            - string
+                            - "null"
+                        parent_transaction_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
+                        decline_code:
+                          type:
+                            - string
+                            - "null"
+                        customer_message:
+                          type:
+                            - string
+                            - "null"
+                        response_text:
+                          type:
+                            - string
+                            - "null"
+                        auth_code:
+                          type:
+                            - string
+                            - "null"
+                        avs:
+                          type:
+                            - string
+                            - "null"
+                        cvv:
+                          type:
+                            - string
+                            - "null"
+                        cvv_sent:
+                          type: boolean
+                        descriptor:
+                          type:
+                            - string
+                            - "null"
+                        refundable_amount:
+                          type:
+                            - string
+                            - "null"
+                        reason_code:
+                          type:
+                            - string
+                            - "null"
+                        created_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - object
+                        - id
+                        - type
+                        - status
+                        - amount
+                        - currency
+                        - attempt_no
+                        - retry_kind
+                        - parent_transaction_id
+                        - decline_code
+                        - customer_message
+                        - response_text
+                        - auth_code
+                        - avs
+                        - cvv
+                        - cvv_sent
+                        - descriptor
+                        - refundable_amount
+                        - reason_code
+                        - created_at
+                  can_retry:
+                    type: boolean
+                  needs_new_card:
+                    type: boolean
+                required:
+                  - object
+                  - id
+                  - order_no
+                  - client_order_ref
+                  - status
+                  - currency
+                  - total_amount
+                  - customer
+                  - payment_method
+                  - placed_at
+                  - campaign_id
+                  - subtotal_amount
+                  - shipping_amount
+                  - tax_amount
+                  - billing_address
+                  - items
+                  - transactions
+                  - can_retry
+                  - needs_new_card
+        "202":
+          description: Sent, result not known yet. Do not charge again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - order
+                  id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  order_no:
+                    type: integer
+                  client_order_ref:
+                    type:
+                      - string
+                      - "null"
+                  status:
+                    type: string
+                    enum:
+                      - pending
+                      - approved
+                      - declined
+                      - partially_refunded
+                      - refunded
+                      - voided
+                      - cancelled
+                      - rejected
+                      - failed
+                  currency:
+                    type: string
+                  total_amount:
+                    type: string
+                  customer:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^cus_[0-9a-f]{32}$
+                      customer_no:
+                        type: string
+                      email:
+                        type: string
+                      first_name:
+                        type:
+                          - string
+                          - "null"
+                      last_name:
+                        type:
+                          - string
+                          - "null"
+                    required:
+                      - id
+                      - customer_no
+                      - email
+                      - first_name
+                      - last_name
+                  payment_method:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^pm_[0-9a-f]{32}$
+                      display_label:
+                        type: string
+                      brand:
+                        type: string
+                      last4:
+                        type: string
+                      exp_month:
+                        type: integer
+                      exp_year:
+                        type: integer
+                    required:
+                      - id
+                      - display_label
+                      - brand
+                      - last4
+                      - exp_month
+                      - exp_year
+                  placed_at:
+                    type: string
+                    format: date-time
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  subtotal_amount:
+                    type: string
+                  shipping_amount:
+                    type: string
+                  tax_amount:
+                    type: string
+                  billing_address:
+                    type:
+                      - object
+                      - "null"
+                    additionalProperties:
+                      type:
+                        - string
+                        - "null"
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^oi_[0-9a-f]{32}$
+                        offer_id:
+                          type: string
+                          pattern: ^off_[0-9a-f]{32}$
+                        product_name:
+                          type: string
+                        role:
+                          type: string
+                          enum:
+                            - main
+                            - upsell
+                        status:
+                          type: string
+                        quantity:
+                          type: integer
+                        total_amount:
+                          type: string
+                      required:
+                        - id
+                        - offer_id
+                        - product_name
+                        - role
+                        - status
+                        - quantity
+                        - total_amount
+                  transactions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        object:
+                          type: string
+                          enum:
+                            - transaction
+                        id:
+                          type: string
+                          pattern: ^txn_[0-9a-f]{32}$
+                        type:
+                          type: string
+                          enum:
+                            - sale
+                            - refund
+                            - void
+                        status:
+                          type: string
+                          enum:
+                            - pending
+                            - requires_action
+                            - processing
+                            - unknown
+                            - approved
+                            - declined
+                            - failed
+                            - cancelled
+                        amount:
+                          type: string
+                        currency:
+                          type: string
+                        attempt_no:
+                          type: integer
+                        retry_kind:
+                          type:
+                            - string
+                            - "null"
+                        parent_transaction_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
+                        decline_code:
+                          type:
+                            - string
+                            - "null"
+                        customer_message:
+                          type:
+                            - string
+                            - "null"
+                        response_text:
+                          type:
+                            - string
+                            - "null"
+                        auth_code:
+                          type:
+                            - string
+                            - "null"
+                        avs:
+                          type:
+                            - string
+                            - "null"
+                        cvv:
+                          type:
+                            - string
+                            - "null"
+                        cvv_sent:
+                          type: boolean
+                        descriptor:
+                          type:
+                            - string
+                            - "null"
+                        refundable_amount:
+                          type:
+                            - string
+                            - "null"
+                        reason_code:
+                          type:
+                            - string
+                            - "null"
+                        created_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - object
+                        - id
+                        - type
+                        - status
+                        - amount
+                        - currency
+                        - attempt_no
+                        - retry_kind
+                        - parent_transaction_id
+                        - decline_code
+                        - customer_message
+                        - response_text
+                        - auth_code
+                        - avs
+                        - cvv
+                        - cvv_sent
+                        - descriptor
+                        - refundable_amount
+                        - reason_code
+                        - created_at
+                  can_retry:
+                    type: boolean
+                  needs_new_card:
+                    type: boolean
+                required:
+                  - object
+                  - id
+                  - order_no
+                  - client_order_ref
+                  - status
+                  - currency
+                  - total_amount
+                  - customer
+                  - payment_method
+                  - placed_at
+                  - campaign_id
+                  - subtotal_amount
+                  - shipping_amount
+                  - tax_amount
+                  - billing_address
+                  - items
+                  - transactions
+                  - can_retry
+                  - needs_new_card
   /v1/transactions/{id}/refund:
     post:
       summary: Refund an approved sale, in full or in part

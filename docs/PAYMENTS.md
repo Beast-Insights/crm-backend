@@ -22,6 +22,39 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 6. **Refund cap:** lock the sale row and check that refunded so far + this refund ≤ the sale amount. A refund or void whose result is `unknown` still counts.
 7. **An answer we can't read is no answer.** If NMI's reply has no `response` of 1, 2 or 3, the payment is `unknown` (202), never `failed`: a void we once misread as failed had in fact gone through.
 
+## Upsells
+
+`POST /v1/orders/{id}/upsells` charges the order's **saved card** (its stored alias, the same one the first sale sent) on the **first sale's MID**:
+
+- `initiated_by=customer`, `stored_credential_indicator=used`, `initial_transaction_id=<first sale's NMI id>`, **no CVV**; `charge_role=upsell`, `cof_type=cit_stored`.
+- Only on an `approved` order. A decline fails only the item; the order stays approved. **No cascade.**
+- A paid upsell adds to the order's total. The order's refund/void status is worked out across **all** its sales: `voided` only if every sale was voided, `refunded` only if every sale was taken back in full, else `partially_refunded`.
+
+## Blocklist
+
+Checked **before every charge** (checkout and upsell), in the same database transaction that writes the order or item, so it costs no extra round trip.
+
+| Entry action                     | What happens                                                                                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `block`                          | Checkout: order `rejected`, item `cancelled`. Upsell: the item `cancelled`, the order unchanged. **Nothing is sent.** A `blocklist_hits` row (`blocked`) and a `blocklist.blocked` event |
+| `review`                         | The charge goes ahead; the hit is recorded as `flagged` (`blocklist.flagged`)                                                                                                            |
+| A customer with status `blocked` | Refused like a `block` entry                                                                                                                                                             |
+
+An entry applies when it is active (`deactivated_at` empty), its `applies_to` holds the charge (`straight_sale` or `initial` at checkout, `upsell`), and its scope is `all`, the order's campaign or the product. How values are stored in `value_normalized`, and matched:
+
+| `match_type`                  | Stored as                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `email` / `email_domain`      | lower-case address / the part after `@`                                                                                  |
+| `phone`                       | E.164 (`+15125550199`); a US/CA number without `+1` gets it                                                              |
+| `ip` / `ip_range`             | Postgres `host(inet)` / `ip_range` (cidr)                                                                                |
+| `card_fingerprint`            | the vault's fingerprint, with `fingerprint_scope = 'vgs'`                                                                |
+| `card_bin` / `card_bin_range` | a 6–8 digit prefix / `bin_from` to `bin_to`, same length                                                                 |
+| `card_bin_last4`              | `<first 6 digits>:<last 4>`                                                                                              |
+| `address_hash`                | sha256 of line1, line2, city, region, postal code and country, each trimmed, lower-case, single spaces, joined with `\|` |
+| `customer`                    | `customer_id`                                                                                                            |
+
+Rejected orders have no transaction, so they are never counted as attempts (SCHEMA-SPEC, approval rates). Reasons: `ref.reason_codes` category `blocklist` (`fraud`, `chargeback`, `excessive_refunds`, `customer_request`, `abuse`, `other`).
+
 ## The status checker (resolver)
 
 A worker job (`payment-status`, every minute) for payments still waiting for an answer. It **only reads** NMI (`query.php`) and **never sends money again**.

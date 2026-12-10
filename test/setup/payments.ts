@@ -220,6 +220,8 @@ export type PaymentsClient = {
   key: string;
   campaignId: string; // public ids, as the API takes them
   offerId: string;
+  upsellOfferId: string; // $19.99, the campaign's upsell
+  ids: { campaign: string; product: string; upsellProduct: string }; // internal, for seeding
 };
 
 const ALL_SCOPES = [
@@ -243,6 +245,9 @@ export async function seedPaymentsClient(admin: Db, nmiUrl: string): Promise<Pay
     offer: uuidv7(),
     cycle: uuidv7(),
     campaign: uuidv7(),
+    upsellProduct: uuidv7(),
+    upsellOffer: uuidv7(),
+    upsellCycle: uuidv7(),
   };
   await admin.transaction().execute(async (tx) => {
     await tx
@@ -327,6 +332,50 @@ export async function seedPaymentsClient(admin: Db, nmiUrl: string): Promise<Pay
         position: 0,
       })
       .execute();
+    await tx
+      .insertInto('catalog.products')
+      .values({
+        client_id: clientId,
+        id: ids.upsellProduct,
+        product_no: 2,
+        sku: 'TEST-UP',
+        name: 'Test night cream',
+        default_price_amount: 1999,
+        currency: 'USD',
+      })
+      .execute();
+    await tx
+      .insertInto('catalog.offers')
+      .values({
+        client_id: clientId,
+        id: ids.upsellOffer,
+        name: 'Night cream add-on',
+        offer_kind: 'one_time',
+      })
+      .execute();
+    await tx
+      .insertInto('catalog.offer_cycles')
+      .values({
+        client_id: clientId,
+        id: ids.upsellCycle,
+        offer_id: ids.upsellOffer,
+        cycle_no: 0,
+        product_id: ids.upsellProduct,
+        price_amount: 1999,
+        currency: 'USD',
+      })
+      .execute();
+    await tx
+      .insertInto('catalog.campaign_offers')
+      .values({
+        client_id: clientId,
+        id: uuidv7(),
+        campaign_id: ids.campaign,
+        offer_id: ids.upsellOffer,
+        role: 'upsell',
+        position: 1,
+      })
+      .execute();
     for (const mid of [ids.midA, ids.midB]) {
       await tx
         .insertInto('catalog.campaign_mids')
@@ -339,5 +388,7 @@ export async function seedPaymentsClient(admin: Db, nmiUrl: string): Promise<Pay
     key,
     campaignId: toPublicId('campaign', ids.campaign),
     offerId: toPublicId('offer', ids.offer),
+    upsellOfferId: toPublicId('offer', ids.upsellOffer),
+    ids: { campaign: ids.campaign, product: ids.product, upsellProduct: ids.upsellProduct },
   };
 }

@@ -95,6 +95,8 @@ export async function findUnresolvedTransactions(
       't.amount',
       't.currency',
       't.attempt_no',
+      't.charge_role',
+      't.order_item_id',
       't.provider_account_id',
       't.payment_method_id',
       't.parent_transaction_id',
@@ -285,4 +287,63 @@ export async function findOrderPaymentMethods(tx: Tx, orderIds: string[]) {
     .orderBy('order_id')
     .orderBy('created_at', 'desc')
     .execute();
+}
+
+export async function setItemStatus(tx: Tx, itemId: string, status: string) {
+  await tx.updateTable('sales.order_items').set({ status }).where('id', '=', itemId).execute();
+}
+
+export async function countOrderItems(tx: Tx, orderId: string): Promise<number> {
+  const row = await tx
+    .selectFrom('sales.order_items')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('order_id', '=', orderId)
+    .executeTakeFirstOrThrow();
+  return Number(row.n);
+}
+
+// A paid upsell adds to what the order cost
+export async function addToOrderTotals(tx: Tx, orderId: string, amount: number) {
+  await tx
+    .updateTable('sales.orders')
+    .set((eb) => ({
+      subtotal_amount: eb('subtotal_amount', '+', amount),
+      total_amount: eb('total_amount', '+', amount),
+      version: eb('version', '+', 1),
+    }))
+    .where('id', '=', orderId)
+    .execute();
+}
+
+// The order's first sale, once approved: upsells charge its card on its MID
+export async function findApprovedInitialSale(tx: Tx, orderId: string) {
+  return tx
+    .selectFrom('sales.transactions')
+    .selectAll()
+    .where('order_id', '=', orderId)
+    .where('transaction_type', '=', 'sale')
+    .where('charge_role', '=', 'initial')
+    .where('status', '=', 'approved')
+    .executeTakeFirst();
+}
+
+// Each approved sale of the order, with what was taken back (refunds and voids that may
+// still succeed, as the refund cap counts them) and whether an approved void cancelled it
+export async function findSaleReversals(tx: Tx, orderId: string) {
+  const { rows } = await sql<{ id: string; amount: string; reversed: string; voided: boolean }>`
+    SELECT s.id, s.amount::text,
+           COALESCE(sum(r.amount) FILTER (WHERE r.status NOT IN ('declined', 'failed', 'cancelled')), 0)::text AS reversed,
+           COALESCE(bool_or(r.transaction_type = 'void' AND r.status = 'approved'), false) AS voided
+    FROM sales.transactions s
+    LEFT JOIN sales.transactions r
+      ON r.client_id = s.client_id AND r.parent_transaction_id = s.id
+     AND r.transaction_type IN ('refund', 'void')
+    WHERE s.order_id = ${orderId}::uuid AND s.transaction_type = 'sale' AND s.status = 'approved'
+    GROUP BY s.id, s.amount`.execute(tx);
+  return rows.map((r) => ({
+    id: r.id,
+    amount: Number(r.amount),
+    reversed: Number(r.reversed),
+    voided: r.voided,
+  }));
 }

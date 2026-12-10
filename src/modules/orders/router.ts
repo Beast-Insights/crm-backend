@@ -5,6 +5,7 @@ import { validate } from '../../api/middleware/validate.js';
 import { registry } from '../../api/openapi.js';
 import { ctxOf } from '../../api/types.js';
 import {
+  AddUpsellBody,
   CreateOrderBody,
   ListOrdersQuery,
   OrderIdParams,
@@ -14,7 +15,14 @@ import {
   TransactionIdParams,
   VoidBody,
 } from './schemas.js';
-import { adjustSale, createOrder, getOrder, listOrders, type PaymentsDeps } from './service.js';
+import {
+  addUpsell,
+  adjustSale,
+  createOrder,
+  getOrder,
+  listOrders,
+  type PaymentsDeps,
+} from './service.js';
 
 const orderContent = { 'application/json': { schema: OrderResponse } };
 
@@ -51,6 +59,26 @@ registry.registerPath({
   tags: ['Orders'],
   request: { params: OrderIdParams },
   responses: { 200: { description: 'The order', content: orderContent } },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/v1/orders/{id}/upsells',
+  summary:
+    "Add an upsell to a paid order and charge it on the order's saved card (no card details sent)",
+  tags: ['Orders'],
+  request: {
+    params: OrderIdParams,
+    body: { content: { 'application/json': { schema: AddUpsellBody } } },
+  },
+  responses: {
+    201: {
+      description:
+        "Processed: read the new item's status (paid, failed, or cancelled by the blocklist)",
+      content: orderContent,
+    },
+    202: { description: 'Sent, result not known yet. Do not charge again.', content: orderContent },
+  },
 });
 
 registry.registerPath({
@@ -117,6 +145,22 @@ export function ordersRouter(deps: PaymentsDeps): Router {
     async (req, res) => {
       const { id } = req.valid.params as { id: string };
       res.json(await getOrder(deps.db, ctxOf(req), id));
+    },
+  );
+
+  router.post(
+    '/v1/orders/:id/upsells',
+    requireScope('orders:write'),
+    validate({ params: OrderIdParams, body: AddUpsellBody }),
+    async (req, res) => {
+      const { id } = req.valid.params as { id: string };
+      const { httpStatus, order } = await addUpsell(
+        deps,
+        ctxOf(req),
+        id,
+        req.valid.body as AddUpsellBody,
+      );
+      res.status(httpStatus).json(order);
     },
   );
 

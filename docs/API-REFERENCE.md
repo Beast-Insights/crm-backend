@@ -7,6 +7,7 @@ Every endpoint that is built today, with its request and response field by field
 | `POST /v1/orders`                   | Create an order and charge the card                          | `orders:write`   |
 | `GET /v1/orders`                    | Search orders                                                | `orders:read`    |
 | `GET /v1/orders/{id}`               | One order with its items and payments                        | `orders:read`    |
+| `POST /v1/orders/{id}/upsells`      | Add an upsell to a paid order, charged on its saved card     | `orders:write`   |
 | `POST /v1/transactions/{id}/refund` | Refund a sale, in full or in part                            | `refunds:write`  |
 | `POST /v1/transactions/{id}/void`   | Cancel a sale before it settles                              | `refunds:write`  |
 | `GET /v1/customers`                 | Search customers                                             | `customers:read` |
@@ -161,7 +162,7 @@ Content-Type: application/json
 
 | Status | Meaning                                                                                                                                      | Body                       |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `201`  | We have the result. Read `status`: `approved`, `declined` or `failed`                                                                        | [Order](#order)            |
+| `201`  | We have the result. Read `status`: `approved`, `declined`, `failed`, or `rejected` (refused by the blocklist before anything was sent)       | [Order](#order)            |
 | `202`  | Sent to the bank, **no answer yet**. **Never charge again.** The order updates on its own within minutes; read it with `GET /v1/orders/{id}` | [Order](#order), `pending` |
 | `400`  | `VALIDATION_FAILED`, `CURRENCY_MISMATCH`, `OFFER_NOT_ALLOWED`, `IDEMPOTENCY_KEY_REQUIRED`                                                    | Error                      |
 | `404`  | `CAMPAIGN_NOT_FOUND`                                                                                                                         | Error                      |
@@ -372,6 +373,33 @@ Example (sandbox order 100001: paid, then $10.00 refunded):
 
 ---
 
+### `POST /v1/orders/{id}/upsells`: add an upsell
+
+Charges an upsell offer on the **card already saved on the order**: send it to the API host, with no card details. It uses the same payment account as the first sale, sends no CVV (it is never kept after the first charge), and is linked to the first sale at NMI as a stored-card charge the customer started.
+
+| Field      | Type    | Required | Rules                                                                                          |
+| ---------- | ------- | -------- | ---------------------------------------------------------------------------------------------- |
+| `offer_id` | id      | yes      | `off_…`; an **upsell** offer of the order's campaign (`role: "upsell"` in `GET /v1/campaigns`) |
+| `quantity` | integer | no       | 1–10, default 1                                                                                |
+
+```json
+{ "offer_id": "off_01a25a53000070008000000000000202", "quantity": 1 }
+```
+
+**Responses**
+
+| Status | Meaning                                                                                                                                                                                                     | Body            |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `201`  | Processed. Read the **new item's** `status`: `paid` (added to `total_amount`), `failed` (declined; the order stays `approved`, nothing is retried), or `cancelled` (refused by the blocklist; nothing sent) | [Order](#order) |
+| `202`  | Sent, no answer yet: the item stays `pending` and settles on its own. **Don't send it again**                                                                                                               | [Order](#order) |
+| `400`  | `OFFER_NOT_ALLOWED` (not an upsell of this campaign), `VALIDATION_FAILED`                                                                                                                                   | Error           |
+| `404`  | `ORDER_NOT_FOUND`                                                                                                                                                                                           | Error           |
+| `409`  | `ORDER_NOT_PAID` (the order isn't `approved`), `CARD_NOT_USABLE` (the saved card was replaced or closed), `MID_UNAVAILABLE` (the order's payment account was turned off), idempotency codes                 | Error           |
+
+The upsell is its own sale in `transactions` (`type: "sale"`), so it is refunded or voided on its own. Refunding only the upsell leaves the order `partially_refunded`.
+
+---
+
 ## 3. Refunds and voids
 
 Both act on a **sale** (`txn_…` of `type: "sale"`, `status: "approved"`) and answer with the whole order, which now holds the refund or void as a new transaction.
@@ -405,13 +433,16 @@ Cancels the whole sale before it settles (usually the same day): nothing shows o
 
 **Responses** (both)
 
-| Status | Meaning                                                                                                                                                                                                                                                                                               | Body            |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `201`  | Done. The order is `partially_refunded`, `refunded` or `voided`                                                                                                                                                                                                                                       | [Order](#order) |
-| `202`  | Sent, no answer yet. **Don't send it again**: it still counts against what can be refunded, and resolves on its own                                                                                                                                                                                   | [Order](#order) |
-| `400`  | `VALIDATION_FAILED`, `REASON_CODE_NOT_FOUND`, `INVALID_AMOUNT`                                                                                                                                                                                                                                        | Error           |
-| `404`  | `TRANSACTION_NOT_FOUND`: no such sale, or another client's                                                                                                                                                                                                                                            | Error           |
-| `409`  | `NOT_REFUNDABLE` (not an approved sale), `REFUND_EXCEEDS_SALE` (more than what's left), `NOT_VOIDABLE` (already refunded or voided, in full or in part), `REFUND_FAILED` / `VOID_FAILED` (the payment company refused; `message` says why, e.g. "Only transactions pending settlement can be voided") | Error           |
+| Status            | Meaning                                                                                                                                                                                                                                                                                               | Body                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `201`             | Done. The order is `partially_refunded`, `refunded` or `voided`                                                                                                                                                                                                                                       | [Order](#order)                                  |
+| `202`             | Sent, no answer yet. **Don't send it again**: it still counts against what can be refunded, and resolves on its own                                                                                                                                                                                   | [Order](#order)                                  |
+| `400`             | `VALIDATION_FAILED`, `REASON_CODE_NOT_FOUND`, `INVALID_AMOUNT`                                                                                                                                                                                                                                        | Error                                            |
+| `404`             | `TRANSACTION_NOT_FOUND`: no such sale, or another client's                                                                                                                                                                                                                                            | Error                                            |
+| `ORDER_NOT_PAID`  | 409                                                                                                                                                                                                                                                                                                   | An upsell on an order that isn't `approved`      |                                  |
+| `CARD_NOT_USABLE` | 409                                                                                                                                                                                                                                                                                                   | The order's saved card can't be charged any more | Take a new order with a new card |
+| `MID_UNAVAILABLE` | 409                                                                                                                                                                                                                                                                                                   | The order's payment account is turned off        | Contact us                       |
+| `409`             | `NOT_REFUNDABLE` (not an approved sale), `REFUND_EXCEEDS_SALE` (more than what's left), `NOT_VOIDABLE` (already refunded or voided, in full or in part), `REFUND_FAILED` / `VOID_FAILED` (the payment company refused; `message` says why, e.g. "Only transactions pending settlement can be voided") | Error                                            |
 
 ---
 
@@ -580,15 +611,15 @@ What lists return: `object`, `id`, `order_no`, `client_order_ref`, `status`, `cu
 
 #### Order item
 
-| Field          | Type       | Meaning                                                     |
-| -------------- | ---------- | ----------------------------------------------------------- |
-| `id`           | id `oi_…`  |                                                             |
-| `offer_id`     | id `off_…` |                                                             |
-| `product_name` | string     |                                                             |
-| `role`         | string     | `main`, or `upsell` (added after the first purchase; later) |
-| `status`       | string     | `pending`, `paid`, `failed`, `refunded`, `cancelled`        |
-| `quantity`     | integer    |                                                             |
-| `total_amount` | money      |                                                             |
+| Field          | Type       | Meaning                                                                                    |
+| -------------- | ---------- | ------------------------------------------------------------------------------------------ |
+| `id`           | id `oi_…`  |                                                                                            |
+| `offer_id`     | id `off_…` |                                                                                            |
+| `product_name` | string     |                                                                                            |
+| `role`         | string     | `main`, or `upsell` (added after the first purchase)                                       |
+| `status`       | string     | `pending`, `paid`, `failed`, `refunded`, `cancelled` (voided, or refused by the blocklist) |
+| `quantity`     | integer    |                                                                                            |
+| `total_amount` | money      |                                                                                            |
 
 ### Transaction
 
@@ -686,17 +717,17 @@ A saved card. Never the full number.
 
 ### Order status
 
-| Value                | Meaning                                                      |
-| -------------------- | ------------------------------------------------------------ |
-| `pending`            | Waiting for the bank. Updates on its own; never charge again |
-| `approved`           | Paid                                                         |
-| `declined`           | The bank said no (after the automatic retry, if any)         |
-| `failed`             | Couldn't be sent (for example, no payment account set up)    |
-| `partially_refunded` | Part of the money given back                                 |
-| `refunded`           | All of it given back                                         |
-| `voided`             | Cancelled before the money moved                             |
-| `cancelled`          | Stopped before it was paid (later)                           |
-| `rejected`           | Refused before charging, e.g. a blocked customer (later)     |
+| Value                | Meaning                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pending`            | Waiting for the bank. Updates on its own; never charge again                                          |
+| `approved`           | Paid                                                                                                  |
+| `declined`           | The bank said no (after the automatic retry, if any)                                                  |
+| `failed`             | Couldn't be sent (for example, no payment account set up)                                             |
+| `partially_refunded` | Part of the money given back                                                                          |
+| `refunded`           | All of it given back                                                                                  |
+| `voided`             | Cancelled before the money moved                                                                      |
+| `cancelled`          | Stopped before it was paid (later)                                                                    |
+| `rejected`           | Refused before charging by the blocklist (a blocked email, card, IP, … or customer). Nothing was sent |
 
 ### Transaction status
 
@@ -763,4 +794,4 @@ A saved card. Never the full number.
 
 ## 10. Coming later (no breaking change)
 
-Paging (`has_more`, `next_cursor`); `metadata` on orders; upsells (`POST /v1/orders/{id}/upsells`); subscriptions; webhooks (`order.approved`, `refund.approved`, …); affiliate endpoints. New fields and values are added without a new version: see `API-DESIGN.md` §6.
+Paging (`has_more`, `next_cursor`); `metadata` on orders; subscriptions; webhooks (`order.approved`, `refund.approved`, …); affiliate endpoints. New fields and values are added without a new version: see `API-DESIGN.md` §6.
