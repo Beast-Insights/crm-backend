@@ -25,7 +25,8 @@
     "db:seed": "node --env-file=.env scripts/seed.mjs",
     "openapi": "tsx --env-file-if-exists=.env scripts/openapi.ts",
     "new:module": "node scripts/new-module.mjs",
-    "prepare": "husky"
+    "prepare": "husky",
+    "demo:order": "node --env-file=.env scripts/demo-order.mjs"
   },
   "lint-staged": {
     "*.{ts,js,mjs}": [

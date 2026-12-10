@@ -14,7 +14,12 @@ if (!vgs) {
 }
 const app = createApp({ db, logger, vgs });
 
-const server = app.listen(config.PORT, () => {
+// Express 5 passes a listen error (e.g. port in use) to this callback instead of throwing
+const server = app.listen(config.PORT, (error?: Error) => {
+  if (error) {
+    logger.fatal({ err: error, port: config.PORT }, 'api could not start');
+    process.exit(1);
+  }
   logger.info({ port: config.PORT, env: config.APP_ENV }, 'api listening');
 });
 
