@@ -316,15 +316,15 @@ export async function refundCharge(
 
 ## 5. Tests
 
-| Rule             | Detail                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Location         | `*.test.ts` next to the code. Cross-module and platform tests in `test/`                                                |
-| Names            | `describe('refundCharge')` → `it('rejects a refund above the remaining amount')`: behaviour, not implementation         |
-| Data             | Factories from `test/setup/factories.ts`. No hand-written fixtures copied between tests                                 |
-| Database         | Integration tests run on real Postgres 16 (Testcontainers), never mocked                                                |
-| Outside services | Fakes from `src/adapters/*/fake.ts`                                                                                     |
-| Required per PR  | New service functions have tests. Money paths test the failure cases (decline, timeout/unknown, duplicate, over-refund) |
-| Coverage         | Measured, not gated. Reviewers check that the risky paths are tested                                                    |
+| Rule             | Detail                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Location         | `*.test.ts` next to the code. Cross-module and platform tests in `test/`                                                       |
+| Names            | `describe('refundCharge')` → `it('rejects a refund above the remaining amount')`: behaviour, not implementation                |
+| Data             | Factories from `test/setup/factories.ts`. No hand-written fixtures copied between tests                                        |
+| Database         | Integration tests run on real Postgres 16 (a fresh throwaway database per run; local Postgres or the CI service), never mocked |
+| Outside services | Fakes from `src/adapters/*/fake.ts`                                                                                            |
+| Required per PR  | New service functions have tests. Money paths test the failure cases (decline, timeout/unknown, duplicate, over-refund)        |
+| Coverage         | Measured, not gated. Reviewers check that the risky paths are tested                                                           |
 
 ## 6. Same structure every time: generators
 
