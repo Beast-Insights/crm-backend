@@ -126,9 +126,10 @@ export function parseBody(text: string, contentType?: string | null): unknown {
   }
   if (
     type.includes('x-www-form-urlencoded') ||
-    /^[\w.[\]-]+=[^\s<]*(&[\w.[\]-]+=[^\s<]*)*$/.test(text)
+    // values may hold spaces: NMI sends responsetext=Transaction Void Successful unencoded
+    /^[\w.[\]-]+=[^&<\n]*(&[\w.[\]-]+=[^&<\n]*)*$/.test(text.trim())
   ) {
-    return Object.fromEntries(new URLSearchParams(text));
+    return Object.fromEntries(new URLSearchParams(text.trim()));
   }
   return { _raw: text };
 }

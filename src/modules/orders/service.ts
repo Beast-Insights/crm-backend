@@ -614,7 +614,11 @@ async function startAdjustment(
   let amount = remaining;
   if (kind === 'void') {
     if (remaining !== sale.amount) {
-      throw new AppError('NOT_VOIDABLE', 409, 'A sale that was already refunded cannot be voided');
+      throw new AppError(
+        'NOT_VOIDABLE',
+        409,
+        'This sale was already voided or refunded (fully or in part), so it cannot be voided',
+      );
     }
   } else if (requestedAmount !== undefined) {
     amount = toMinorUnits(requestedAmount, sale.currency);

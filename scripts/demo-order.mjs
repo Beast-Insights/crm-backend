@@ -3,6 +3,8 @@
 // NMI's sandbox through the VGS outbound proxy. Sandbox only: test cards, no real money.
 //   npm run demo:order                 approved sale ($49.99, "Demo store")
 //   npm run demo:order -- --decline    declined sale ($0.50, "Decline test": NMI declines under $1)
+//   add --card mastercard|discover for another of NMI's test cards (default visa).
+//   add --quantity 2 (or 3, …) for another amount: NMI blocks the same card + amount for 20 minutes.
 // Needs in .env: VGS_VAULT_ID, SANDBOX_DEMO_API_KEY. The VGS routes: docs/VGS.md.
 import { randomUUID } from 'node:crypto';
 
@@ -18,6 +20,22 @@ if (process.env.VGS_ENV === 'live') {
 }
 
 const decline = process.argv.includes('--decline');
+const TEST_CARDS = {
+  visa: { number: '4111111111111111', cvv: '999' },
+  mastercard: { number: '5431111111111111', cvv: '999' },
+  discover: { number: '6011000991300009', cvv: '999' },
+};
+const cardName = process.argv.includes('--card')
+  ? process.argv[process.argv.indexOf('--card') + 1]
+  : 'visa';
+const testCard = TEST_CARDS[cardName];
+const quantity = process.argv.includes('--quantity')
+  ? Number(process.argv[process.argv.indexOf('--quantity') + 1])
+  : 1;
+if (!testCard) {
+  console.error(`--card must be one of ${Object.keys(TEST_CARDS).join(', ')}`);
+  process.exit(1);
+}
 // fixed demo catalog ids from scripts/seed.mjs
 const order = decline
   ? {
@@ -32,7 +50,7 @@ const order = decline
 const body = {
   campaign_id: order.campaign,
   currency: 'USD',
-  items: [{ offer_id: order.offer, quantity: 1 }],
+  items: [{ offer_id: order.offer, quantity }],
   customer: { email: `demo+${Date.now()}@example.com`, first_name: 'Demo', last_name: 'Buyer' },
   billing_address: {
     line1: '1 Test Street',
@@ -41,10 +59,10 @@ const body = {
     postal_code: '78701',
     country: 'US',
   },
-  // NMI's public test Visa; VGS replaces both values with aliases before they reach us
+  // NMI's public test cards; VGS replaces both values with aliases before they reach us
   payment: {
     type: 'card',
-    card: { number: '4111111111111111', exp_month: 10, exp_year: 2030, cvv: '999' },
+    card: { number: testCard.number, exp_month: 10, exp_year: 2030, cvv: testCard.cvv },
   },
 };
 

@@ -3,7 +3,7 @@ import type { Dispatcher } from 'undici';
 import type { Ctx } from '../../platform/context.js';
 import type { Db } from '../../platform/db.js';
 import { fromMinorUnits } from '../../platform/money.js';
-import { callProvider } from '../../platform/provider-http.js';
+import { callProvider, ProviderCallError } from '../../platform/provider-http.js';
 import { type ChargeResult, mapNmiResponse, type NmiFields } from './map-response.js';
 
 // NMI Payment API (transact.php). Rules from the sandbox tests (docs/PAYMENTS.md):
@@ -67,10 +67,16 @@ async function transact(
     dispatcher,
     timeoutMs: 45_000,
   });
-  return {
-    ...mapNmiResponse(response.data as NmiFields),
-    outboundRequestId: response.outboundRequestId,
-  };
+  // An answer we can't read is no answer: NMI may have done it (a void we misread as failed
+  // was really voided). Same path as a timeout: unknown, never re-sent, the resolver decides.
+  const answer = response.data as Partial<NmiFields> | null;
+  if (!answer || !['1', '2', '3'].includes(answer.response ?? '')) {
+    throw new ProviderCallError(
+      `NMI ${operation}: unreadable answer (HTTP ${response.status})`,
+      response.outboundRequestId,
+    );
+  }
+  return { ...mapNmiResponse(answer), outboundRequestId: response.outboundRequestId };
 }
 
 export function nmiSale(

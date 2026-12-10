@@ -8,6 +8,7 @@ import type { Ctx } from '../../platform/context.js';
 import type { Db } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
 import { callProvider } from '../../platform/provider-http.js';
+import { brandFromBin } from './card-brand.js';
 
 // VGS: the card vault. Card numbers and CVVs reach us only as aliases (tok_…).
 // - outbound proxy: requests sent through it have their aliases revealed on the way to the
@@ -132,7 +133,9 @@ export function createVgs(config: Config): Vgs {
       typeof value === 'string' && value ? value : null;
     const bin = text(attrs.first8) ?? text(attrs.bin);
     const last4 = text(attrs.last4);
-    const brand = text(attrs.card_brand) ?? text(props.card_brand);
+    // the BIN decides the brand when the vault's lookup has none (sandbox test cards)
+    const brand =
+      text(attrs.card_brand) ?? text(props.card_brand) ?? (bin ? brandFromBin(bin) : null);
     if (!bin || !last4 || !brand) {
       throw new AppError('CARD_LOOKUP_FAILED', 502, 'VGS returned no BIN, last 4 or brand');
     }
