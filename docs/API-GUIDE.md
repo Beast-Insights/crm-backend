@@ -1,6 +1,6 @@
 # Public API rules
 
-Full rules: `docs/API-DESIGN.md` (and `beast-crm-docs/ORDERS-API.md` part A1). In short:
+Every endpoint, field by field: `docs/API-REFERENCE.md`. Full rules: `docs/API-DESIGN.md` (and `beast-crm-docs/ORDERS-API.md` part A1). In short:
 
 | Rule          | Detail                                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
