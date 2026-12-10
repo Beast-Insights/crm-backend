@@ -13,7 +13,13 @@ type Job = { name: string; everyMs: number; run: (db: Db, log: Logger) => Promis
 // Every background job, and how often it runs. A new job is added here.
 const JOBS: Job[] = [
   { name: 'event-consumers', everyMs: 2_000, run: (db, log) => runConsumers(db, log, CONSUMERS) },
-  { name: 'partitions', everyMs: 60 * 60_000, run: ensurePartitions },
+  {
+    name: 'partitions',
+    everyMs: 60 * 60_000,
+    run: async (db, log) => {
+      await ensurePartitions(db, log);
+    },
+  },
   { name: 'idempotency-cleanup', everyMs: 60 * 60_000, run: cleanupIdempotencyKeys },
 ];
 

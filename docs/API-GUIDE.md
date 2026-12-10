@@ -1,6 +1,6 @@
 # Public API rules
 
-Full rules: `beast-crm-docs/ORDERS-API.md` part A1. In short:
+Full rules: `docs/API-DESIGN.md` (and `beast-crm-docs/ORDERS-API.md` part A1). In short:
 
 | Rule          | Detail                                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -11,6 +11,7 @@ Full rules: `beast-crm-docs/ORDERS-API.md` part A1. In short:
 | Validation    | Unknown fields are rejected (`400 VALIDATION_FAILED`), so a typo is never silently dropped                                                                                 |
 | Money         | Decimal strings in the API (`"54.04"`), plus a `currency`                                                                                                                  |
 | Times         | ISO 8601 in UTC                                                                                                                                                            |
+| Ids           | Prefixed, e.g. `ord_01a2…` (`src/platform/public-id.ts`); UUIDs inside                                                                                                     |
 | Field names   | snake_case                                                                                                                                                                 |
 | No DELETE     | Deactivate or cancel endpoints instead                                                                                                                                     |
 | Never exposed | `mid_id`, `gateway_no`, routing ids, or why a MID was chosen (product rule 1)                                                                                              |

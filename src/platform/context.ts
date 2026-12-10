@@ -11,4 +11,6 @@ export type Ctx = {
   actor: Actor;
   requestId: string;
   log: Logger;
+  // the request's Idempotency-Key (POST only); money steps record their checkpoint on it
+  idempotencyKey?: string;
 };

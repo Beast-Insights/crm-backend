@@ -1,7 +1,12 @@
 import express, { type Express } from 'express';
 
+import type { Vgs } from '../adapters/vgs/vgs.js';
+import { catalogRouter } from '../modules/catalog/router.js';
+import { customersRouter } from '../modules/customers/router.js';
 import { notesRouter } from '../modules/notes/router.js';
+import { ordersRouter } from '../modules/orders/router.js';
 import type { Db } from '../platform/db.js';
+import { AppError } from '../platform/errors.js';
 import type { Logger } from '../platform/logger.js';
 import { apiKeyAuth } from './middleware/auth.js';
 import { errorHandler, notFoundRoute } from './middleware/errors.js';
@@ -9,11 +14,26 @@ import { idempotency } from './middleware/idempotency.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLog } from './middleware/request-log.js';
 
-export type AppDeps = { db: Db; logger: Logger };
+// vgs: the card vault; left out where cards aren't charged (tests of other modules)
+export type AppDeps = { db: Db; logger: Logger; vgs?: Vgs };
+
+const notConfigured = (): never => {
+  throw new AppError(
+    'PAYMENTS_NOT_CONFIGURED',
+    503,
+    'Card payments are not configured on this server',
+  );
+};
+const VGS_MISSING: Vgs = {
+  get outbound(): never {
+    return notConfigured();
+  },
+  cardDetails: () => Promise.resolve().then(notConfigured),
+};
 
 // Middleware order matters (docs/ARCHITECTURE.md):
 // request id → request log → body parsing → auth → idempotency → module routers → errors
-export function createApp({ db, logger }: AppDeps): Express {
+export function createApp({ db, logger, vgs }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', true);
@@ -29,6 +49,9 @@ export function createApp({ db, logger }: AppDeps): Express {
   app.use(idempotency(db));
 
   app.use(notesRouter(db));
+  app.use(catalogRouter(db));
+  app.use(customersRouter(db));
+  app.use(ordersRouter({ db, vgs: vgs ?? VGS_MISSING }));
 
   app.use(notFoundRoute);
   app.use(errorHandler);
