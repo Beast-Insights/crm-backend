@@ -1,0 +1,8 @@
+GET /v1/notes added the pattern `^(cus|ord|sub|txn)_[0-9a-f]{32}$` to the `query` request parameter `entity_id`
+GET /v1/notes the `data/items/author/id` response's property `format` changed from `uuid` to `none` for status `200`
+GET /v1/notes the `data/items/entity_id` response's property `format` changed from `uuid` to `none` for status `200`
+GET /v1/notes the `data/items/id` response's property `format` changed from `uuid` to `none` for status `200`
+POST /v1/notes added the pattern `^(cus|ord|sub|txn)_[0-9a-f]{32}$` to the request property `entity_id`
+POST /v1/notes the `author/id` response's property `format` changed from `uuid` to `none` for status `201`
+POST /v1/notes the `entity_id` response's property `format` changed from `uuid` to `none` for status `201`
+POST /v1/notes the `id` response's property `format` changed from `uuid` to `none` for status `201`
