@@ -4529,7 +4529,7 @@ ALTER TABLE ONLY crm.payment_method_tokens
 --
 
 ALTER TABLE ONLY crm.payment_method_tokens
-    ADD CONSTRAINT payment_method_tokens_token_key UNIQUE NULLS NOT DISTINCT (client_id, provider_code, provider_account_id, token);
+    ADD CONSTRAINT payment_method_tokens_token_key UNIQUE NULLS NOT DISTINCT (client_id, payment_method_id, provider_code, provider_account_id, token);
 
 
 --
@@ -5767,6 +5767,13 @@ CREATE INDEX customers_client_id_phone_idx ON crm.customers USING btree (client_
 --
 
 CREATE INDEX notes_client_id_entity_idx ON crm.notes USING btree (client_id, entity_type, entity_id, created_at);
+
+
+--
+-- Name: payment_method_tokens_token_idx; Type: INDEX; Schema: crm; Owner: -
+--
+
+CREATE INDEX payment_method_tokens_token_idx ON crm.payment_method_tokens USING btree (client_id, provider_code, token);
 
 
 --
@@ -10576,4 +10583,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261212090100'),
     ('20261212090200'),
     ('20261212090300'),
-    ('20261212090400');
+    ('20261212090400'),
+    ('20261212090500');

@@ -430,6 +430,29 @@ describe('new table behaviour', () => {
     await expect(addSubscription(clientId, ids)).rejects.toThrow(/subscriptions_origin_item_key/);
   });
 
+  it('lets two customers save the same card (the vault gives it one alias), once each', async () => {
+    const first = await seedOrder(clientId);
+    const second = await seedOrder(clientId);
+    const alias = `tok_sandbox_shared_${uuidv7().replace(/-/g, '')}`;
+    const addToken = (card: string) =>
+      withClient(app, clientId, (tx) =>
+        tx
+          .insertInto('crm.payment_method_tokens')
+          .values({
+            client_id: clientId,
+            id: uuidv7(),
+            payment_method_id: card,
+            token_kind: 'vault',
+            provider_code: 'vgs',
+            token: alias,
+          })
+          .execute(),
+      );
+    await addToken(first.card);
+    await addToken(second.card);
+    await expect(addToken(first.card)).rejects.toThrow(/payment_method_tokens_token_key/);
+  });
+
   it("can't point at another client's rows", async () => {
     const mine = await seedOrder(clientId);
     const theirs = await seedOrder(otherClientId);
