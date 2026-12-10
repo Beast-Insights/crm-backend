@@ -74,8 +74,8 @@ jobs:
           base: .openapi-base.yaml
           revision: openapi/openapi.yaml
           fail-on: ERR
-          # One-off, pre-launch: the switch to prefixed ids (docs/API-DESIGN.md §3) on /v1/notes,
-          # which had no outside callers. Only these 8 lines are ignored; empty the file after merge.
+          # Known, intended breaking changes, one line each (oasdiff output without "in API").
+          # Keep it empty: add a line only with approval, and empty it again once merged.
           err-ignore: .github/oasdiff-ignore.txt
 
   pr-title:
