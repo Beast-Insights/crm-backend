@@ -79,6 +79,40 @@ CREATE SCHEMA sales;
 
 
 --
+-- Name: active_client_ids(); Type: FUNCTION; Schema: platform; Owner: -
+--
+
+CREATE FUNCTION platform.active_client_ids() RETURNS SETOF bigint
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$ SELECT id FROM access.clients WHERE status = 'active' ORDER BY id $$;
+
+
+--
+-- Name: check_reason_code(); Type: FUNCTION; Schema: platform; Owner: -
+--
+
+CREATE FUNCTION platform.check_reason_code() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  owner_id bigint;
+  found_row boolean;
+BEGIN
+  IF NEW.reason_code_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT true, r.client_id INTO found_row, owner_id FROM ref.reason_codes r WHERE r.id = NEW.reason_code_id;
+  IF found_row IS NULL OR (owner_id IS NOT NULL AND owner_id <> NEW.client_id) THEN
+    RAISE EXCEPTION 'reason code % is not available to client %', NEW.reason_code_id, NEW.client_id
+      USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: create_monthly_partitions(regclass, integer); Type: FUNCTION; Schema: platform; Owner: -
 --
 
@@ -247,8 +281,6 @@ CREATE TABLE access.clients (
     CONSTRAINT clients_settings_check CHECK ((jsonb_typeof(settings) = 'object'::text)),
     CONSTRAINT clients_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'inactive'::text])))
 );
-
-ALTER TABLE ONLY access.clients FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -655,11 +687,537 @@ ALTER TABLE ONLY platform.idempotency_keys FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: inbound_messages; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+)
+PARTITION BY RANGE (received_at);
+
+ALTER TABLE ONLY platform.inbound_messages FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inbound_messages_default; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages_default (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+);
+
+
+--
+-- Name: inbound_messages_y2026m12; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages_y2026m12 (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+);
+
+
+--
+-- Name: inbound_messages_y2027m01; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages_y2027m01 (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+);
+
+
+--
+-- Name: inbound_messages_y2027m02; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages_y2027m02 (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+);
+
+
+--
+-- Name: inbound_messages_y2027m03; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_messages_y2027m03 (
+    client_id bigint,
+    id uuid NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    kind text NOT NULL,
+    provider_event_id text,
+    signature_verified boolean,
+    outbound_request_id uuid,
+    transaction_id uuid,
+    status_code integer,
+    headers jsonb,
+    remote_ip inet,
+    body jsonb,
+    latency_ms integer,
+    error text,
+    CONSTRAINT inbound_messages_kind_check CHECK ((kind = ANY (ARRAY['api_response'::text, 'query_page'::text, 'webhook'::text, 'provider_post'::text])))
+);
+
+
+--
+-- Name: inbound_receipts; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.inbound_receipts (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    provider_event_id text NOT NULL,
+    inbound_message_id uuid NOT NULL,
+    inbound_received_at timestamp with time zone NOT NULL,
+    status text DEFAULT 'received'::text NOT NULL,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone,
+    processed_at timestamp with time zone,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inbound_receipts_status_check CHECK ((status = ANY (ARRAY['received'::text, 'processed'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY platform.inbound_receipts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: outbound_requests; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+)
+PARTITION BY RANGE (requested_at);
+
+ALTER TABLE ONLY platform.outbound_requests FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: outbound_requests_default; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests_default (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+);
+
+
+--
+-- Name: outbound_requests_y2026m12; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests_y2026m12 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+);
+
+
+--
+-- Name: outbound_requests_y2027m01; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests_y2027m01 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+);
+
+
+--
+-- Name: outbound_requests_y2027m02; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests_y2027m02 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+);
+
+
+--
+-- Name: outbound_requests_y2027m03; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.outbound_requests_y2027m03 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text,
+    provider_code text NOT NULL,
+    provider_account_id uuid,
+    operation text NOT NULL,
+    transaction_id uuid,
+    authentication_id uuid,
+    method text NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb
+);
+
+
+--
+-- Name: webhook_deliveries; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_deliveries (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    webhook_endpoint_id uuid NOT NULL,
+    event_id uuid NOT NULL,
+    event_occurred_at timestamp with time zone NOT NULL,
+    event_type text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_status_code integer,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT webhook_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY platform.webhook_deliveries FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: webhook_delivery_attempts; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+)
+PARTITION BY RANGE (attempted_at);
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: webhook_delivery_attempts_default; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts_default (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+);
+
+
+--
+-- Name: webhook_delivery_attempts_y2026m12; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts_y2026m12 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m01; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts_y2027m01 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m02; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts_y2027m02 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m03; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_delivery_attempts_y2027m03 (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_delivery_id uuid NOT NULL,
+    attempt_no integer NOT NULL,
+    url text NOT NULL,
+    request_headers jsonb,
+    request_body jsonb,
+    response_status integer,
+    response_headers jsonb,
+    response_body jsonb,
+    latency_ms integer,
+    error text
+);
+
+
+--
+-- Name: webhook_endpoints; Type: TABLE; Schema: platform; Owner: -
+--
+
+CREATE TABLE platform.webhook_endpoints (
+    client_id bigint NOT NULL,
+    id uuid NOT NULL,
+    url text NOT NULL,
+    event_types text[] DEFAULT '{}'::text[] NOT NULL,
+    secret_ref text NOT NULL,
+    api_version text DEFAULT '2026-12-01'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT webhook_endpoints_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text]))),
+    CONSTRAINT webhook_endpoints_url_check CHECK ((url ~~ 'https://%'::text))
+);
+
+ALTER TABLE ONLY platform.webhook_endpoints FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
+);
+
+
+--
+-- Name: countries; Type: TABLE; Schema: ref; Owner: -
+--
+
+CREATE TABLE ref.countries (
+    code text NOT NULL,
+    name text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    CONSTRAINT countries_code_check CHECK ((code ~ '^[A-Z]{2}$'::text))
+);
+
+
+--
+-- Name: currencies; Type: TABLE; Schema: ref; Owner: -
+--
+
+CREATE TABLE ref.currencies (
+    code text NOT NULL,
+    name text NOT NULL,
+    minor_units smallint NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    CONSTRAINT currencies_code_check CHECK ((code ~ '^[A-Z]{3}$'::text)),
+    CONSTRAINT currencies_minor_units_check CHECK ((minor_units = ANY (ARRAY[0, 2, 3, 4])))
+);
+
+
+--
+-- Name: reason_codes; Type: TABLE; Schema: ref; Owner: -
+--
+
+CREATE TABLE ref.reason_codes (
+    id uuid NOT NULL,
+    client_id bigint,
+    category text NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reason_codes_category_check CHECK ((category = ANY (ARRAY['refund'::text, 'void'::text, 'cancel'::text, 'pause'::text, 'restart'::text, 'retry'::text, 'block'::text, 'date_change'::text, 'blocklist'::text, 'reject'::text, 'reship'::text, 'return'::text]))),
+    CONSTRAINT reason_codes_code_check CHECK ((code ~ '^[a-z][a-z0-9_]*$'::text))
 );
 
 
@@ -731,6 +1289,111 @@ ALTER TABLE ONLY platform.events ATTACH PARTITION platform.events_y2027m02 FOR V
 --
 
 ALTER TABLE ONLY platform.events ATTACH PARTITION platform.events_y2027m03 FOR VALUES FROM ('2027-03-01 05:30:00+05:30') TO ('2027-04-01 05:30:00+05:30');
+
+
+--
+-- Name: inbound_messages_default; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages ATTACH PARTITION platform.inbound_messages_default DEFAULT;
+
+
+--
+-- Name: inbound_messages_y2026m12; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages ATTACH PARTITION platform.inbound_messages_y2026m12 FOR VALUES FROM ('2026-12-01 05:30:00+05:30') TO ('2027-01-01 05:30:00+05:30');
+
+
+--
+-- Name: inbound_messages_y2027m01; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages ATTACH PARTITION platform.inbound_messages_y2027m01 FOR VALUES FROM ('2027-01-01 05:30:00+05:30') TO ('2027-02-01 05:30:00+05:30');
+
+
+--
+-- Name: inbound_messages_y2027m02; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages ATTACH PARTITION platform.inbound_messages_y2027m02 FOR VALUES FROM ('2027-02-01 05:30:00+05:30') TO ('2027-03-01 05:30:00+05:30');
+
+
+--
+-- Name: inbound_messages_y2027m03; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages ATTACH PARTITION platform.inbound_messages_y2027m03 FOR VALUES FROM ('2027-03-01 05:30:00+05:30') TO ('2027-04-01 05:30:00+05:30');
+
+
+--
+-- Name: outbound_requests_default; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests ATTACH PARTITION platform.outbound_requests_default DEFAULT;
+
+
+--
+-- Name: outbound_requests_y2026m12; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests ATTACH PARTITION platform.outbound_requests_y2026m12 FOR VALUES FROM ('2026-12-01 05:30:00+05:30') TO ('2027-01-01 05:30:00+05:30');
+
+
+--
+-- Name: outbound_requests_y2027m01; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests ATTACH PARTITION platform.outbound_requests_y2027m01 FOR VALUES FROM ('2027-01-01 05:30:00+05:30') TO ('2027-02-01 05:30:00+05:30');
+
+
+--
+-- Name: outbound_requests_y2027m02; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests ATTACH PARTITION platform.outbound_requests_y2027m02 FOR VALUES FROM ('2027-02-01 05:30:00+05:30') TO ('2027-03-01 05:30:00+05:30');
+
+
+--
+-- Name: outbound_requests_y2027m03; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests ATTACH PARTITION platform.outbound_requests_y2027m03 FOR VALUES FROM ('2027-03-01 05:30:00+05:30') TO ('2027-04-01 05:30:00+05:30');
+
+
+--
+-- Name: webhook_delivery_attempts_default; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts ATTACH PARTITION platform.webhook_delivery_attempts_default DEFAULT;
+
+
+--
+-- Name: webhook_delivery_attempts_y2026m12; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts ATTACH PARTITION platform.webhook_delivery_attempts_y2026m12 FOR VALUES FROM ('2026-12-01 05:30:00+05:30') TO ('2027-01-01 05:30:00+05:30');
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m01; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts ATTACH PARTITION platform.webhook_delivery_attempts_y2027m01 FOR VALUES FROM ('2027-01-01 05:30:00+05:30') TO ('2027-02-01 05:30:00+05:30');
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m02; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts ATTACH PARTITION platform.webhook_delivery_attempts_y2027m02 FOR VALUES FROM ('2027-02-01 05:30:00+05:30') TO ('2027-03-01 05:30:00+05:30');
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m03; Type: TABLE ATTACH; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts ATTACH PARTITION platform.webhook_delivery_attempts_y2027m03 FOR VALUES FROM ('2027-03-01 05:30:00+05:30') TO ('2027-04-01 05:30:00+05:30');
 
 
 --
@@ -878,11 +1541,227 @@ ALTER TABLE ONLY platform.idempotency_keys
 
 
 --
+-- Name: inbound_messages inbound_messages_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages
+    ADD CONSTRAINT inbound_messages_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_messages_default inbound_messages_default_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages_default
+    ADD CONSTRAINT inbound_messages_default_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_messages_y2026m12 inbound_messages_y2026m12_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages_y2026m12
+    ADD CONSTRAINT inbound_messages_y2026m12_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m01 inbound_messages_y2027m01_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages_y2027m01
+    ADD CONSTRAINT inbound_messages_y2027m01_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m02 inbound_messages_y2027m02_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages_y2027m02
+    ADD CONSTRAINT inbound_messages_y2027m02_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m03 inbound_messages_y2027m03_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_messages_y2027m03
+    ADD CONSTRAINT inbound_messages_y2027m03_pkey PRIMARY KEY (id, received_at);
+
+
+--
+-- Name: inbound_receipts inbound_receipts_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_receipts
+    ADD CONSTRAINT inbound_receipts_pkey PRIMARY KEY (client_id, id);
+
+
+--
+-- Name: inbound_receipts inbound_receipts_provider_event_key; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_receipts
+    ADD CONSTRAINT inbound_receipts_provider_event_key UNIQUE NULLS NOT DISTINCT (client_id, provider_code, provider_account_id, provider_event_id);
+
+
+--
+-- Name: outbound_requests outbound_requests_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests
+    ADD CONSTRAINT outbound_requests_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: outbound_requests_default outbound_requests_default_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests_default
+    ADD CONSTRAINT outbound_requests_default_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2026m12 outbound_requests_y2026m12_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests_y2026m12
+    ADD CONSTRAINT outbound_requests_y2026m12_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m01 outbound_requests_y2027m01_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests_y2027m01
+    ADD CONSTRAINT outbound_requests_y2027m01_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m02 outbound_requests_y2027m02_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests_y2027m02
+    ADD CONSTRAINT outbound_requests_y2027m02_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m03 outbound_requests_y2027m03_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.outbound_requests_y2027m03
+    ADD CONSTRAINT outbound_requests_y2027m03_pkey PRIMARY KEY (client_id, id, requested_at);
+
+
+--
+-- Name: webhook_deliveries webhook_deliveries_endpoint_event_key; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_endpoint_event_key UNIQUE (client_id, webhook_endpoint_id, event_id);
+
+
+--
+-- Name: webhook_deliveries webhook_deliveries_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_pkey PRIMARY KEY (client_id, id);
+
+
+--
+-- Name: webhook_delivery_attempts webhook_delivery_attempts_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts
+    ADD CONSTRAINT webhook_delivery_attempts_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_delivery_attempts_default webhook_delivery_attempts_default_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts_default
+    ADD CONSTRAINT webhook_delivery_attempts_default_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_delivery_attempts_y2026m12 webhook_delivery_attempts_y2026m12_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts_y2026m12
+    ADD CONSTRAINT webhook_delivery_attempts_y2026m12_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m01 webhook_delivery_attempts_y2027m01_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts_y2027m01
+    ADD CONSTRAINT webhook_delivery_attempts_y2027m01_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m02 webhook_delivery_attempts_y2027m02_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts_y2027m02
+    ADD CONSTRAINT webhook_delivery_attempts_y2027m02_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m03 webhook_delivery_attempts_y2027m03_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_delivery_attempts_y2027m03
+    ADD CONSTRAINT webhook_delivery_attempts_y2027m03_pkey PRIMARY KEY (client_id, id, attempted_at);
+
+
+--
+-- Name: webhook_endpoints webhook_endpoints_pkey; Type: CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_endpoints
+    ADD CONSTRAINT webhook_endpoints_pkey PRIMARY KEY (client_id, id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: countries countries_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.countries
+    ADD CONSTRAINT countries_pkey PRIMARY KEY (code);
+
+
+--
+-- Name: currencies currencies_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.currencies
+    ADD CONSTRAINT currencies_pkey PRIMARY KEY (code);
+
+
+--
+-- Name: reason_codes reason_codes_client_category_code_key; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.reason_codes
+    ADD CONSTRAINT reason_codes_client_category_code_key UNIQUE NULLS NOT DISTINCT (client_id, category, code);
+
+
+--
+-- Name: reason_codes reason_codes_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.reason_codes
+    ADD CONSTRAINT reason_codes_pkey PRIMARY KEY (id);
 
 
 --
@@ -991,6 +1870,13 @@ CREATE INDEX events_client_id_seq_idx ON ONLY platform.events USING btree (clien
 
 
 --
+-- Name: events_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_client_id_txid_seq_idx ON ONLY platform.events USING btree (client_id, txid, seq);
+
+
+--
 -- Name: events_default_client_id_entity_type_entity_id_occurred_at_idx; Type: INDEX; Schema: platform; Owner: -
 --
 
@@ -1002,6 +1888,13 @@ CREATE INDEX events_default_client_id_entity_type_entity_id_occurred_at_idx ON p
 --
 
 CREATE INDEX events_default_client_id_seq_idx ON platform.events_default USING btree (client_id, seq);
+
+
+--
+-- Name: events_default_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_default_client_id_txid_seq_idx ON platform.events_default USING btree (client_id, txid, seq);
 
 
 --
@@ -1019,6 +1912,13 @@ CREATE INDEX events_y2026m12_client_id_seq_idx ON platform.events_y2026m12 USING
 
 
 --
+-- Name: events_y2026m12_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_y2026m12_client_id_txid_seq_idx ON platform.events_y2026m12 USING btree (client_id, txid, seq);
+
+
+--
 -- Name: events_y2027m01_client_id_entity_type_entity_id_occurred_at_idx; Type: INDEX; Schema: platform; Owner: -
 --
 
@@ -1030,6 +1930,13 @@ CREATE INDEX events_y2027m01_client_id_entity_type_entity_id_occurred_at_idx ON 
 --
 
 CREATE INDEX events_y2027m01_client_id_seq_idx ON platform.events_y2027m01 USING btree (client_id, seq);
+
+
+--
+-- Name: events_y2027m01_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_y2027m01_client_id_txid_seq_idx ON platform.events_y2027m01 USING btree (client_id, txid, seq);
 
 
 --
@@ -1047,6 +1954,13 @@ CREATE INDEX events_y2027m02_client_id_seq_idx ON platform.events_y2027m02 USING
 
 
 --
+-- Name: events_y2027m02_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_y2027m02_client_id_txid_seq_idx ON platform.events_y2027m02 USING btree (client_id, txid, seq);
+
+
+--
 -- Name: events_y2027m03_client_id_entity_type_entity_id_occurred_at_idx; Type: INDEX; Schema: platform; Owner: -
 --
 
@@ -1058,6 +1972,279 @@ CREATE INDEX events_y2027m03_client_id_entity_type_entity_id_occurred_at_idx ON 
 --
 
 CREATE INDEX events_y2027m03_client_id_seq_idx ON platform.events_y2027m03 USING btree (client_id, seq);
+
+
+--
+-- Name: events_y2027m03_client_id_txid_seq_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX events_y2027m03_client_id_txid_seq_idx ON platform.events_y2027m03 USING btree (client_id, txid, seq);
+
+
+--
+-- Name: inbound_messages_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_client_id_received_at_idx ON ONLY platform.inbound_messages USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_default_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_default_client_id_received_at_idx ON platform.inbound_messages_default USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_outbound_request_id_idx ON ONLY platform.inbound_messages USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_default_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_default_outbound_request_id_idx ON platform.inbound_messages_default USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_provider_event_id_idx ON ONLY platform.inbound_messages USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_default_provider_code_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_default_provider_code_provider_event_id_idx ON platform.inbound_messages_default USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2026m12_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2026m12_client_id_received_at_idx ON platform.inbound_messages_y2026m12 USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_y2026m12_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2026m12_outbound_request_id_idx ON platform.inbound_messages_y2026m12 USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2026m12_provider_code_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2026m12_provider_code_provider_event_id_idx ON platform.inbound_messages_y2026m12 USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m01_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m01_client_id_received_at_idx ON platform.inbound_messages_y2027m01 USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m01_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m01_outbound_request_id_idx ON platform.inbound_messages_y2027m01 USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m01_provider_code_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m01_provider_code_provider_event_id_idx ON platform.inbound_messages_y2027m01 USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m02_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m02_client_id_received_at_idx ON platform.inbound_messages_y2027m02 USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m02_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m02_outbound_request_id_idx ON platform.inbound_messages_y2027m02 USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m02_provider_code_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m02_provider_code_provider_event_id_idx ON platform.inbound_messages_y2027m02 USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m03_client_id_received_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m03_client_id_received_at_idx ON platform.inbound_messages_y2027m03 USING btree (client_id, received_at);
+
+
+--
+-- Name: inbound_messages_y2027m03_outbound_request_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m03_outbound_request_id_idx ON platform.inbound_messages_y2027m03 USING btree (outbound_request_id) WHERE (outbound_request_id IS NOT NULL);
+
+
+--
+-- Name: inbound_messages_y2027m03_provider_code_provider_event_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_messages_y2027m03_provider_code_provider_event_id_idx ON platform.inbound_messages_y2027m03 USING btree (provider_code, provider_event_id) WHERE (provider_event_id IS NOT NULL);
+
+
+--
+-- Name: inbound_receipts_due_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX inbound_receipts_due_idx ON platform.inbound_receipts USING btree (next_attempt_at) WHERE (status = 'received'::text);
+
+
+--
+-- Name: outbound_requests_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_client_id_requested_at_idx ON ONLY platform.outbound_requests USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_client_id_transaction_id_idx ON ONLY platform.outbound_requests USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: outbound_requests_default_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_default_client_id_requested_at_idx ON platform.outbound_requests_default USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_default_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_default_client_id_transaction_id_idx ON platform.outbound_requests_default USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: outbound_requests_y2026m12_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2026m12_client_id_requested_at_idx ON platform.outbound_requests_y2026m12 USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2026m12_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2026m12_client_id_transaction_id_idx ON platform.outbound_requests_y2026m12 USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: outbound_requests_y2027m01_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m01_client_id_requested_at_idx ON platform.outbound_requests_y2027m01 USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m01_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m01_client_id_transaction_id_idx ON platform.outbound_requests_y2027m01 USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: outbound_requests_y2027m02_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m02_client_id_requested_at_idx ON platform.outbound_requests_y2027m02 USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m02_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m02_client_id_transaction_id_idx ON platform.outbound_requests_y2027m02 USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: outbound_requests_y2027m03_client_id_requested_at_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m03_client_id_requested_at_idx ON platform.outbound_requests_y2027m03 USING btree (client_id, requested_at);
+
+
+--
+-- Name: outbound_requests_y2027m03_client_id_transaction_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbound_requests_y2027m03_client_id_transaction_id_idx ON platform.outbound_requests_y2027m03 USING btree (client_id, transaction_id) WHERE (transaction_id IS NOT NULL);
+
+
+--
+-- Name: webhook_deliveries_due_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_deliveries_due_idx ON platform.webhook_deliveries USING btree (next_attempt_at) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: webhook_delivery_attempts_delivery_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_delivery_idx ON ONLY platform.webhook_delivery_attempts USING btree (client_id, webhook_delivery_id);
+
+
+--
+-- Name: webhook_delivery_attempts_def_client_id_webhook_delivery_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_def_client_id_webhook_delivery_id_idx ON platform.webhook_delivery_attempts_default USING btree (client_id, webhook_delivery_id);
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx1; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx1 ON platform.webhook_delivery_attempts_y2027m01 USING btree (client_id, webhook_delivery_id);
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx2; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx2 ON platform.webhook_delivery_attempts_y2027m02 USING btree (client_id, webhook_delivery_id);
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx3; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx3 ON platform.webhook_delivery_attempts_y2027m03 USING btree (client_id, webhook_delivery_id);
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_id_idx; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX webhook_delivery_attempts_y20_client_id_webhook_delivery_id_idx ON platform.webhook_delivery_attempts_y2026m12 USING btree (client_id, webhook_delivery_id);
 
 
 --
@@ -1180,6 +2367,13 @@ ALTER INDEX platform.events_client_id_seq_idx ATTACH PARTITION platform.events_d
 
 
 --
+-- Name: events_default_client_id_txid_seq_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.events_client_id_txid_seq_idx ATTACH PARTITION platform.events_default_client_id_txid_seq_idx;
+
+
+--
 -- Name: events_default_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
 --
 
@@ -1198,6 +2392,13 @@ ALTER INDEX platform.events_client_id_entity_idx ATTACH PARTITION platform.event
 --
 
 ALTER INDEX platform.events_client_id_seq_idx ATTACH PARTITION platform.events_y2026m12_client_id_seq_idx;
+
+
+--
+-- Name: events_y2026m12_client_id_txid_seq_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.events_client_id_txid_seq_idx ATTACH PARTITION platform.events_y2026m12_client_id_txid_seq_idx;
 
 
 --
@@ -1222,6 +2423,13 @@ ALTER INDEX platform.events_client_id_seq_idx ATTACH PARTITION platform.events_y
 
 
 --
+-- Name: events_y2027m01_client_id_txid_seq_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.events_client_id_txid_seq_idx ATTACH PARTITION platform.events_y2027m01_client_id_txid_seq_idx;
+
+
+--
 -- Name: events_y2027m01_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
 --
 
@@ -1240,6 +2448,13 @@ ALTER INDEX platform.events_client_id_entity_idx ATTACH PARTITION platform.event
 --
 
 ALTER INDEX platform.events_client_id_seq_idx ATTACH PARTITION platform.events_y2027m02_client_id_seq_idx;
+
+
+--
+-- Name: events_y2027m02_client_id_txid_seq_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.events_client_id_txid_seq_idx ATTACH PARTITION platform.events_y2027m02_client_id_txid_seq_idx;
 
 
 --
@@ -1264,10 +2479,332 @@ ALTER INDEX platform.events_client_id_seq_idx ATTACH PARTITION platform.events_y
 
 
 --
+-- Name: events_y2027m03_client_id_txid_seq_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.events_client_id_txid_seq_idx ATTACH PARTITION platform.events_y2027m03_client_id_txid_seq_idx;
+
+
+--
 -- Name: events_y2027m03_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
 --
 
 ALTER INDEX platform.events_pkey ATTACH PARTITION platform.events_y2027m03_pkey;
+
+
+--
+-- Name: inbound_messages_default_client_id_received_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_client_id_received_at_idx ATTACH PARTITION platform.inbound_messages_default_client_id_received_at_idx;
+
+
+--
+-- Name: inbound_messages_default_outbound_request_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_outbound_request_id_idx ATTACH PARTITION platform.inbound_messages_default_outbound_request_id_idx;
+
+
+--
+-- Name: inbound_messages_default_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_pkey ATTACH PARTITION platform.inbound_messages_default_pkey;
+
+
+--
+-- Name: inbound_messages_default_provider_code_provider_event_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_provider_event_id_idx ATTACH PARTITION platform.inbound_messages_default_provider_code_provider_event_id_idx;
+
+
+--
+-- Name: inbound_messages_y2026m12_client_id_received_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_client_id_received_at_idx ATTACH PARTITION platform.inbound_messages_y2026m12_client_id_received_at_idx;
+
+
+--
+-- Name: inbound_messages_y2026m12_outbound_request_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_outbound_request_id_idx ATTACH PARTITION platform.inbound_messages_y2026m12_outbound_request_id_idx;
+
+
+--
+-- Name: inbound_messages_y2026m12_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_pkey ATTACH PARTITION platform.inbound_messages_y2026m12_pkey;
+
+
+--
+-- Name: inbound_messages_y2026m12_provider_code_provider_event_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_provider_event_id_idx ATTACH PARTITION platform.inbound_messages_y2026m12_provider_code_provider_event_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m01_client_id_received_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_client_id_received_at_idx ATTACH PARTITION platform.inbound_messages_y2027m01_client_id_received_at_idx;
+
+
+--
+-- Name: inbound_messages_y2027m01_outbound_request_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_outbound_request_id_idx ATTACH PARTITION platform.inbound_messages_y2027m01_outbound_request_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m01_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_pkey ATTACH PARTITION platform.inbound_messages_y2027m01_pkey;
+
+
+--
+-- Name: inbound_messages_y2027m01_provider_code_provider_event_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_provider_event_id_idx ATTACH PARTITION platform.inbound_messages_y2027m01_provider_code_provider_event_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m02_client_id_received_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_client_id_received_at_idx ATTACH PARTITION platform.inbound_messages_y2027m02_client_id_received_at_idx;
+
+
+--
+-- Name: inbound_messages_y2027m02_outbound_request_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_outbound_request_id_idx ATTACH PARTITION platform.inbound_messages_y2027m02_outbound_request_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m02_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_pkey ATTACH PARTITION platform.inbound_messages_y2027m02_pkey;
+
+
+--
+-- Name: inbound_messages_y2027m02_provider_code_provider_event_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_provider_event_id_idx ATTACH PARTITION platform.inbound_messages_y2027m02_provider_code_provider_event_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m03_client_id_received_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_client_id_received_at_idx ATTACH PARTITION platform.inbound_messages_y2027m03_client_id_received_at_idx;
+
+
+--
+-- Name: inbound_messages_y2027m03_outbound_request_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_outbound_request_id_idx ATTACH PARTITION platform.inbound_messages_y2027m03_outbound_request_id_idx;
+
+
+--
+-- Name: inbound_messages_y2027m03_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_pkey ATTACH PARTITION platform.inbound_messages_y2027m03_pkey;
+
+
+--
+-- Name: inbound_messages_y2027m03_provider_code_provider_event_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.inbound_messages_provider_event_id_idx ATTACH PARTITION platform.inbound_messages_y2027m03_provider_code_provider_event_id_idx;
+
+
+--
+-- Name: outbound_requests_default_client_id_requested_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_requested_at_idx ATTACH PARTITION platform.outbound_requests_default_client_id_requested_at_idx;
+
+
+--
+-- Name: outbound_requests_default_client_id_transaction_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_transaction_id_idx ATTACH PARTITION platform.outbound_requests_default_client_id_transaction_id_idx;
+
+
+--
+-- Name: outbound_requests_default_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_pkey ATTACH PARTITION platform.outbound_requests_default_pkey;
+
+
+--
+-- Name: outbound_requests_y2026m12_client_id_requested_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_requested_at_idx ATTACH PARTITION platform.outbound_requests_y2026m12_client_id_requested_at_idx;
+
+
+--
+-- Name: outbound_requests_y2026m12_client_id_transaction_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_transaction_id_idx ATTACH PARTITION platform.outbound_requests_y2026m12_client_id_transaction_id_idx;
+
+
+--
+-- Name: outbound_requests_y2026m12_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_pkey ATTACH PARTITION platform.outbound_requests_y2026m12_pkey;
+
+
+--
+-- Name: outbound_requests_y2027m01_client_id_requested_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_requested_at_idx ATTACH PARTITION platform.outbound_requests_y2027m01_client_id_requested_at_idx;
+
+
+--
+-- Name: outbound_requests_y2027m01_client_id_transaction_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_transaction_id_idx ATTACH PARTITION platform.outbound_requests_y2027m01_client_id_transaction_id_idx;
+
+
+--
+-- Name: outbound_requests_y2027m01_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_pkey ATTACH PARTITION platform.outbound_requests_y2027m01_pkey;
+
+
+--
+-- Name: outbound_requests_y2027m02_client_id_requested_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_requested_at_idx ATTACH PARTITION platform.outbound_requests_y2027m02_client_id_requested_at_idx;
+
+
+--
+-- Name: outbound_requests_y2027m02_client_id_transaction_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_transaction_id_idx ATTACH PARTITION platform.outbound_requests_y2027m02_client_id_transaction_id_idx;
+
+
+--
+-- Name: outbound_requests_y2027m02_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_pkey ATTACH PARTITION platform.outbound_requests_y2027m02_pkey;
+
+
+--
+-- Name: outbound_requests_y2027m03_client_id_requested_at_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_requested_at_idx ATTACH PARTITION platform.outbound_requests_y2027m03_client_id_requested_at_idx;
+
+
+--
+-- Name: outbound_requests_y2027m03_client_id_transaction_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_client_id_transaction_id_idx ATTACH PARTITION platform.outbound_requests_y2027m03_client_id_transaction_id_idx;
+
+
+--
+-- Name: outbound_requests_y2027m03_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.outbound_requests_pkey ATTACH PARTITION platform.outbound_requests_y2027m03_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_def_client_id_webhook_delivery_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_delivery_idx ATTACH PARTITION platform.webhook_delivery_attempts_def_client_id_webhook_delivery_id_idx;
+
+
+--
+-- Name: webhook_delivery_attempts_default_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_pkey ATTACH PARTITION platform.webhook_delivery_attempts_default_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_y2026m12_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_pkey ATTACH PARTITION platform.webhook_delivery_attempts_y2026m12_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m01_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_pkey ATTACH PARTITION platform.webhook_delivery_attempts_y2027m01_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m02_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_pkey ATTACH PARTITION platform.webhook_delivery_attempts_y2027m02_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_y2027m03_pkey; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_pkey ATTACH PARTITION platform.webhook_delivery_attempts_y2027m03_pkey;
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx1; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_delivery_idx ATTACH PARTITION platform.webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx1;
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx2; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_delivery_idx ATTACH PARTITION platform.webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx2;
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx3; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_delivery_idx ATTACH PARTITION platform.webhook_delivery_attempts_y20_client_id_webhook_delivery_i_idx3;
+
+
+--
+-- Name: webhook_delivery_attempts_y20_client_id_webhook_delivery_id_idx; Type: INDEX ATTACH; Schema: platform; Owner: -
+--
+
+ALTER INDEX platform.webhook_delivery_attempts_delivery_idx ATTACH PARTITION platform.webhook_delivery_attempts_y20_client_id_webhook_delivery_id_idx;
 
 
 --
@@ -1306,6 +2843,27 @@ CREATE TRIGGER forbid_change BEFORE DELETE OR UPDATE ON platform.events FOR EACH
 
 
 --
+-- Name: inbound_messages forbid_change; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER forbid_change BEFORE DELETE OR UPDATE ON platform.inbound_messages FOR EACH ROW EXECUTE FUNCTION platform.forbid_change();
+
+
+--
+-- Name: outbound_requests forbid_change; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER forbid_change BEFORE DELETE OR UPDATE ON platform.outbound_requests FOR EACH ROW EXECUTE FUNCTION platform.forbid_change();
+
+
+--
+-- Name: webhook_delivery_attempts forbid_change; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER forbid_change BEFORE DELETE OR UPDATE ON platform.webhook_delivery_attempts FOR EACH ROW EXECUTE FUNCTION platform.forbid_change();
+
+
+--
 -- Name: event_consumers set_updated_at; Type: TRIGGER; Schema: platform; Owner: -
 --
 
@@ -1317,6 +2875,34 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON platform.event_consumers FOR EACH
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON platform.idempotency_keys FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at();
+
+
+--
+-- Name: inbound_receipts set_updated_at; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON platform.inbound_receipts FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at();
+
+
+--
+-- Name: webhook_deliveries set_updated_at; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON platform.webhook_deliveries FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at();
+
+
+--
+-- Name: webhook_endpoints set_updated_at; Type: TRIGGER; Schema: platform; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON platform.webhook_endpoints FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at();
+
+
+--
+-- Name: reason_codes set_updated_at; Type: TRIGGER; Schema: ref; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON ref.reason_codes FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at();
 
 
 --
@@ -1341,6 +2927,38 @@ ALTER TABLE ONLY crm.notes
 
 ALTER TABLE ONLY platform.idempotency_keys
     ADD CONSTRAINT idempotency_keys_client_id_fkey FOREIGN KEY (client_id) REFERENCES access.clients(id);
+
+
+--
+-- Name: inbound_receipts inbound_receipts_client_id_fkey; Type: FK CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.inbound_receipts
+    ADD CONSTRAINT inbound_receipts_client_id_fkey FOREIGN KEY (client_id) REFERENCES access.clients(id);
+
+
+--
+-- Name: webhook_deliveries webhook_deliveries_endpoint_fkey; Type: FK CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_endpoint_fkey FOREIGN KEY (client_id, webhook_endpoint_id) REFERENCES platform.webhook_endpoints(client_id, id);
+
+
+--
+-- Name: webhook_delivery_attempts webhook_delivery_attempts_delivery_fkey; Type: FK CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.webhook_delivery_attempts
+    ADD CONSTRAINT webhook_delivery_attempts_delivery_fkey FOREIGN KEY (client_id, webhook_delivery_id) REFERENCES platform.webhook_deliveries(client_id, id);
+
+
+--
+-- Name: webhook_endpoints webhook_endpoints_client_id_fkey; Type: FK CONSTRAINT; Schema: platform; Owner: -
+--
+
+ALTER TABLE ONLY platform.webhook_endpoints
+    ADD CONSTRAINT webhook_endpoints_client_id_fkey FOREIGN KEY (client_id) REFERENCES access.clients(id);
 
 
 --
@@ -1417,6 +3035,48 @@ CREATE POLICY client_isolation ON platform.idempotency_keys USING ((client_id = 
 
 
 --
+-- Name: inbound_messages client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.inbound_messages USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK (((client_id IS NULL) OR (client_id = ( SELECT platform.current_client_id() AS current_client_id))));
+
+
+--
+-- Name: inbound_receipts client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.inbound_receipts USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
+-- Name: outbound_requests client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.outbound_requests USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
+-- Name: webhook_deliveries client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.webhook_deliveries USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
+-- Name: webhook_delivery_attempts client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.webhook_delivery_attempts USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
+-- Name: webhook_endpoints client_isolation; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY client_isolation ON platform.webhook_endpoints USING ((client_id = ( SELECT platform.current_client_id() AS current_client_id))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
 -- Name: event_consumers; Type: ROW SECURITY; Schema: platform; Owner: -
 --
 
@@ -1435,6 +3095,62 @@ ALTER TABLE platform.events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.idempotency_keys ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: inbound_messages; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.inbound_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inbound_receipts; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.inbound_receipts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: outbound_requests; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.outbound_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inbound_messages unclaimed_read; Type: POLICY; Schema: platform; Owner: -
+--
+
+CREATE POLICY unclaimed_read ON platform.inbound_messages FOR SELECT TO crm_ops_readonly USING ((client_id IS NULL));
+
+
+--
+-- Name: webhook_deliveries; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.webhook_deliveries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: webhook_delivery_attempts; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.webhook_delivery_attempts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: webhook_endpoints; Type: ROW SECURITY; Schema: platform; Owner: -
+--
+
+ALTER TABLE platform.webhook_endpoints ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reason_codes client_isolation; Type: POLICY; Schema: ref; Owner: -
+--
+
+CREATE POLICY client_isolation ON ref.reason_codes USING (((client_id IS NULL) OR (client_id = ( SELECT platform.current_client_id() AS current_client_id)))) WITH CHECK ((client_id = ( SELECT platform.current_client_id() AS current_client_id)));
+
+
+--
+-- Name: reason_codes; Type: ROW SECURITY; Schema: ref; Owner: -
+--
+
+ALTER TABLE ref.reason_codes ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -1450,4 +3166,9 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261211090100'),
     ('20261211090200'),
     ('20261211090300'),
-    ('20261211090400');
+    ('20261211090400'),
+    ('20261211100000'),
+    ('20261211100050'),
+    ('20261211100100'),
+    ('20261211100200'),
+    ('20261211100300');

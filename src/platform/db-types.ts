@@ -134,6 +134,127 @@ export interface PlatformIdempotencyKeys {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PlatformInboundMessages {
+  body: Json | null;
+  client_id: number | null;
+  error: string | null;
+  headers: Json | null;
+  id: string;
+  kind: string;
+  latency_ms: number | null;
+  outbound_request_id: string | null;
+  provider_account_id: string | null;
+  provider_code: string;
+  provider_event_id: string | null;
+  received_at: Generated<Timestamp>;
+  remote_ip: string | null;
+  signature_verified: boolean | null;
+  status_code: number | null;
+  transaction_id: string | null;
+}
+
+export interface PlatformInboundReceipts {
+  attempt_count: Generated<number>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  id: string;
+  inbound_message_id: string;
+  inbound_received_at: Timestamp;
+  next_attempt_at: Timestamp | null;
+  processed_at: Timestamp | null;
+  provider_account_id: string | null;
+  provider_code: string;
+  provider_event_id: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PlatformOutboundRequests {
+  authentication_id: string | null;
+  client_id: number;
+  id: string;
+  method: string;
+  operation: string;
+  provider_account_id: string | null;
+  provider_code: string;
+  request_body: Json | null;
+  request_headers: Json | null;
+  request_id: string | null;
+  requested_at: Generated<Timestamp>;
+  transaction_id: string | null;
+  url: string;
+}
+
+export interface PlatformWebhookDeliveries {
+  attempt_count: Generated<number>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  delivered_at: Timestamp | null;
+  event_id: string;
+  event_occurred_at: Timestamp;
+  event_type: string;
+  id: string;
+  last_status_code: number | null;
+  next_attempt_at: Generated<Timestamp>;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  webhook_endpoint_id: string;
+}
+
+export interface PlatformWebhookDeliveryAttempts {
+  attempt_no: number;
+  attempted_at: Generated<Timestamp>;
+  client_id: number;
+  error: string | null;
+  id: string;
+  latency_ms: number | null;
+  request_body: Json | null;
+  request_headers: Json | null;
+  response_body: Json | null;
+  response_headers: Json | null;
+  response_status: number | null;
+  url: string;
+  webhook_delivery_id: string;
+}
+
+export interface PlatformWebhookEndpoints {
+  api_version: Generated<string>;
+  client_id: number;
+  created_at: Generated<Timestamp>;
+  event_types: Generated<string[]>;
+  id: string;
+  secret_ref: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  url: string;
+  version: Generated<number>;
+}
+
+export interface RefCountries {
+  code: string;
+  is_active: Generated<boolean>;
+  name: string;
+}
+
+export interface RefCurrencies {
+  code: string;
+  is_active: Generated<boolean>;
+  minor_units: number;
+  name: string;
+}
+
+export interface RefReasonCodes {
+  category: string;
+  client_id: number | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  id: string;
+  is_active: Generated<boolean>;
+  name: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface DB {
   "access.api_keys": AccessApiKeys;
   "access.clients": AccessClients;
@@ -142,4 +263,13 @@ export interface DB {
   "platform.event_consumers": PlatformEventConsumers;
   "platform.events": PlatformEvents;
   "platform.idempotency_keys": PlatformIdempotencyKeys;
+  "platform.inbound_messages": PlatformInboundMessages;
+  "platform.inbound_receipts": PlatformInboundReceipts;
+  "platform.outbound_requests": PlatformOutboundRequests;
+  "platform.webhook_deliveries": PlatformWebhookDeliveries;
+  "platform.webhook_delivery_attempts": PlatformWebhookDeliveryAttempts;
+  "platform.webhook_endpoints": PlatformWebhookEndpoints;
+  "ref.countries": RefCountries;
+  "ref.currencies": RefCurrencies;
+  "ref.reason_codes": RefReasonCodes;
 }

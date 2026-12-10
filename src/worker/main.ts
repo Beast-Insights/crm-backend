@@ -1,9 +1,21 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { loadConfig } from '../platform/config.js';
-import { createDb } from '../platform/db.js';
-import { createLogger } from '../platform/logger.js';
+import { createDb, type Db } from '../platform/db.js';
+import { createLogger, type Logger } from '../platform/logger.js';
+import { CONSUMERS } from './consumers.js';
+import { runConsumers } from './jobs/event-consumers.js';
+import { cleanupIdempotencyKeys } from './jobs/idempotency-cleanup.js';
 import { ensurePartitions } from './jobs/partitions.js';
+
+type Job = { name: string; everyMs: number; run: (db: Db, log: Logger) => Promise<void> };
+
+// Every background job, and how often it runs. A new job is added here.
+const JOBS: Job[] = [
+  { name: 'event-consumers', everyMs: 2_000, run: (db, log) => runConsumers(db, log, CONSUMERS) },
+  { name: 'partitions', everyMs: 60 * 60_000, run: ensurePartitions },
+  { name: 'idempotency-cleanup', everyMs: 60 * 60_000, run: cleanupIdempotencyKeys },
+];
 
 const config = loadConfig();
 const log = createLogger(config.LOG_LEVEL).child({ process: 'worker' });
@@ -13,15 +25,22 @@ const state = { running: true };
 process.on('SIGTERM', () => (state.running = false));
 process.on('SIGINT', () => (state.running = false));
 
-// The workflow runner (platform.workflow_runs) is added with the first module that needs it.
-// For now the worker keeps partitions ahead, once an hour.
-log.info('worker started');
+const nextRunAt = new Map(JOBS.map((job) => [job.name, 0]));
+
+log.info({ jobs: JOBS.map((job) => job.name) }, 'worker started');
 while (state.running) {
-  try {
-    await ensurePartitions(db, log);
-  } catch (error) {
-    log.error({ err: error }, 'partition job failed');
+  for (const job of JOBS) {
+    if (Date.now() < (nextRunAt.get(job.name) ?? 0)) {
+      continue;
+    }
+    try {
+      await job.run(db, log.child({ job: job.name }));
+    } catch (error) {
+      log.error({ err: error, job: job.name }, 'job failed');
+    }
+    nextRunAt.set(job.name, Date.now() + job.everyMs);
   }
-  await sleep(60 * 60 * 1000, undefined, { ref: false }).catch(() => undefined);
+  await sleep(500, undefined, { ref: false }).catch(() => undefined);
 }
 await db.destroy();
+log.info('worker stopped');

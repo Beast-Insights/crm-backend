@@ -11,6 +11,7 @@ You need Node 22 (`nvm use`) and Postgres 16 on port 5432 (`brew install postgre
 npm ci
 cp .env.example .env          # local defaults work as they are
 npm run db:migrate            # creates crm_dev, the roles, and applies every migration
+npm run db:seed               # demo client 999001 + a demo API key (printed once)
 npm test                      # unit + integration tests (each run uses a fresh database)
 npm run dev                   # API on http://localhost:3000
 ```
@@ -25,6 +26,7 @@ npm run dev                   # API on http://localhost:3000
 | `npm run db:new <name>`                                 | New timestamped migration in `db/migrations/`           |
 | `npm run db:migrate` · `npm run db:rollback`            | Apply / undo migrations on your local database          |
 | `npm run db:types`                                      | Regenerate `src/platform/db-types.ts` after a migration |
+| `npm run db:seed [-- --env sandbox] [--new-key]`        | Demo client and API key (local or sandbox, never live)  |
 | `npm run openapi`                                       | Regenerate `openapi/openapi.yaml` after a route change  |
 | `npm run new:module <name> [singular]`                  | New module from the template                            |
 

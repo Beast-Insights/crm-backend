@@ -42,7 +42,7 @@ export async function setup(project: TestProject): Promise<void> {
         CREATE ROLE ${TEST_ROLE} LOGIN PASSWORD '${TEST_ROLE_PASSWORD}';
       END IF;
     END $$;
-    GRANT crm_app_rw, crm_app_auth, crm_app_worker TO ${TEST_ROLE};
+    GRANT crm_app_rw, crm_app_auth, crm_app_webhook, crm_app_worker TO ${TEST_ROLE};
   `);
   await admin.end();
 

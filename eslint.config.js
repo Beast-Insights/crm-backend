@@ -74,6 +74,20 @@ export default defineConfig(
     },
   },
   {
+    // every outside call goes through callProvider, so it is logged (SCHEMA-V4-CHANGES §8)
+    files: ['src/**/*.ts'],
+    ignores: ['src/platform/provider-http.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'fetch',
+          message: 'Call outside services with callProvider (src/platform/provider-http.ts).',
+        },
+      ],
+    },
+  },
+  {
     // tests read untyped HTTP response bodies (supertest)
     files: ['**/*.test.ts'],
     rules: {
