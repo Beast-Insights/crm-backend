@@ -10,29 +10,44 @@ import {
 } from '../../adapters/nmi/query.js';
 import type { Ctx } from '../../platform/context.js';
 import { type Db, type Tx, withClient } from '../../platform/db.js';
+import { AppError } from '../../platform/errors.js';
 import { writeEvent } from '../../platform/events.js';
 import { uuidv7 } from '../../platform/ids.js';
-import { toMinorUnits } from '../../platform/money.js';
+import { fromMinorUnits, toMinorUnits } from '../../platform/money.js';
 import { ProviderCallError } from '../../platform/provider-http.js';
 import { logInboundMessage } from '../../platform/provider-log.js';
+import { toPublicId } from '../../platform/public-id.js';
 import { resolveSecret } from '../../platform/secrets.js';
 import { correctFromProvider, nmiAccount } from '../orders/service.js';
 import {
+  type BatchItem,
+  dbNow,
   findAccountByWebhookToken,
+  findBatchesToCheck,
+  findBatchItems,
   findCursor,
   findMidByRef,
   findNmiAccounts,
   findOurRowById,
   findOurRowByProviderId,
+  findSettlementBatch,
   findVoidsOfSale,
   finishReceipt,
   insertProviderActions,
   insertReceipt,
+  listSettlementBatches as findSettlementBatches,
   type OurRow,
   saveCursor,
   setRecordMatch,
+  type SettlementBatch,
   upsertProviderRecord,
+  upsertSettlementBatch,
 } from './repo.js';
+import type {
+  ListSettlementBatchesQuery,
+  SettlementBatchDetailResponse,
+  SettlementBatchResponse,
+} from './schemas.js';
 
 // The provider sync (docs/PAYMENTS.md, "Provider sync"). Reads NMI's own records for every
 // action since the last run, stores them (provider.*), and compares them with our payments:
@@ -126,6 +141,7 @@ async function syncAccount(
     },
     deps.env,
   );
+  const runStartedAt = await withClient(deps.db, ctx.clientId, (tx) => dbNow(tx));
   const cursor = await withClient(deps.db, ctx.clientId, (tx) => findCursor(tx, account.id));
   const from = cursor
     ? new Date(cursor.last_modified_until.getTime() - cursor.overlap_seconds * 1000)
@@ -166,6 +182,8 @@ async function syncAccount(
     }
     ctx.log.warn({ err: error, providerAccountId: account.id }, 'NMI query failed; will retry');
   }
+  // settlement batches from the settle actions stored this run (and recent open ones)
+  await checkSettlementBatches(deps.db, ctx, account.id, runStartedAt);
   // the window moves on only once every record in it was read and stored
   const ok = complete && summary.failed === 0;
   await withClient(deps.db, ctx.clientId, (tx) =>
@@ -410,7 +428,11 @@ export function verifyNmiSignature(header: string | undefined, body: Buffer, key
 }
 
 // What we need from NMI's message; everything else is only logged
-function readWebhook(body: unknown): { eventId: string | null; providerTxnId: string | null } {
+function readWebhook(body: unknown): {
+  eventId: string | null;
+  eventType: string | null;
+  providerTxnId: string | null;
+} {
   const message = (typeof body === 'object' && body !== null ? body : {}) as Record<
     string,
     unknown
@@ -426,6 +448,7 @@ function readWebhook(body: unknown): { eventId: string | null; providerTxnId: st
         : null;
   return {
     eventId: text(message.event_id),
+    eventType: text(message.event_type),
     providerTxnId: text(inner.transaction_id) ?? text(message.transaction_id),
   };
 }
@@ -450,7 +473,7 @@ export async function receiveNmiWebhook(
   } catch {
     parsed = { _raw: request.rawBody.toString('utf8').slice(0, 10_000) };
   }
-  const { eventId, providerTxnId } = readWebhook(parsed);
+  const { eventId, eventType, providerTxnId } = readWebhook(parsed);
   const account =
     request.clientId === null
       ? undefined
@@ -515,6 +538,20 @@ export async function receiveNmiWebhook(
   }
 
   try {
+    if (eventType?.startsWith('settlement.')) {
+      // a batch closed: read what changed now instead of at the next 5-minute sync. Nothing in
+      // the message is used; the sync reads NMI's records and builds the batches from them.
+      // No lag: the settle actions are dated just now (the cursor's overlap covers stragglers).
+      const summary = await syncAccount(
+        deps,
+        ctx,
+        account,
+        { ...SYNC_DEFAULTS, lagMs: 0 },
+        new Date(),
+      );
+      await withClient(deps.db, clientId, (tx) => finishReceipt(tx, receiptId, null));
+      return { kind: 'processed', records: summary.records };
+    }
     if (!providerTxnId) {
       throw new Error('the message names no transaction');
     }
@@ -539,4 +576,206 @@ export async function receiveNmiWebhook(
     ctx.log.warn({ err: error }, 'NMI webhook not processed; the sync will catch up');
     return { kind: 'failed', error: message };
   }
+}
+
+// --- Settlement batches (docs/PAYMENTS.md, "Settlement batches") ---
+
+export type BatchAssessment = {
+  settledOn: string;
+  txnCount: number;
+  grossAmount: number;
+  refundAmount: number;
+  netAmount: number;
+  currency: string;
+  midId: string | null;
+  midRef: string | null;
+  ourNetAmount: number;
+  problems: string[];
+};
+
+// NMI's batch against our payments: every settled record must be one of ours that the sync
+// matched (so approved, same amount), and the batch's net must equal ours.
+export function assessBatch(items: BatchItem[]): BatchAssessment {
+  const currencies = new Set(items.map((i) => i.currency));
+  const currency = items[0]?.currency ?? 'USD';
+  const money = (cents: number) => fromMinorUnits(cents, currency);
+  const problems: string[] = [];
+  let gross = 0;
+  let refunds = 0;
+  let ours = 0;
+  for (const item of items) {
+    const amount = item.settled_amount;
+    if (item.kind === 'refund') {
+      refunds += amount;
+    } else {
+      gross += amount;
+    }
+    if (!item.transaction_id) {
+      problems.push(`NMI ${item.provider_txn_id}: not one of our payments`);
+      continue;
+    }
+    if (item.match_status !== 'matched') {
+      problems.push(`NMI ${item.provider_txn_id}: ${item.match_status} in the provider sync`);
+      continue;
+    }
+    const ourAmount = item.our_amount ?? 0;
+    ours += item.our_type === 'refund' ? -ourAmount : ourAmount;
+    if (ourAmount !== amount) {
+      problems.push(
+        `NMI ${item.provider_txn_id}: settled ${money(amount)}, ours ${money(ourAmount)}`,
+      );
+    }
+  }
+  const net = gross - refunds;
+  if (ours !== net) {
+    problems.push(`net: NMI ${money(net)}, ours ${money(ours)}`);
+  }
+  if (currencies.size > 1) {
+    problems.push(`more than one currency: ${[...currencies].join(', ')}`);
+  }
+  const mids = new Set(items.map((i) => i.mid_id));
+  const refs = new Set(items.map((i) => i.mid_ref_raw));
+  const first = items.reduce<Date | null>(
+    (min, i) => (!min || i.settled_at < min ? i.settled_at : min),
+    null,
+  );
+  return {
+    settledOn: (first ?? new Date()).toISOString().slice(0, 10),
+    txnCount: items.length,
+    grossAmount: gross,
+    refundAmount: refunds,
+    netAmount: net,
+    currency,
+    midId: mids.size === 1 ? (items[0]?.mid_id ?? null) : null,
+    midRef: refs.size === 1 ? (items[0]?.mid_ref_raw ?? null) : null,
+    ourNetAmount: ours,
+    problems,
+  };
+}
+
+async function checkSettlementBatches(db: Db, ctx: Ctx, providerAccountId: string, since: Date) {
+  const refs = await withClient(db, ctx.clientId, (tx) =>
+    findBatchesToCheck(tx, providerAccountId, since),
+  );
+  for (const batchRef of refs) {
+    try {
+      await withClient(db, ctx.clientId, (tx) =>
+        checkSettlementBatch(tx, ctx, providerAccountId, batchRef),
+      );
+    } catch (error) {
+      ctx.log.error({ err: error, batchRef }, 'settlement batch not checked');
+    }
+  }
+}
+
+async function checkSettlementBatch(tx: Tx, ctx: Ctx, providerAccountId: string, batchRef: string) {
+  const items = await findBatchItems(tx, providerAccountId, batchRef);
+  if (items.length === 0) {
+    return;
+  }
+  const batch = assessBatch(items);
+  const matchStatus = batch.problems.length === 0 ? 'matched' : 'mismatch';
+  const { id, previousStatus } = await upsertSettlementBatch(tx, {
+    client_id: ctx.clientId,
+    id: uuidv7(),
+    provider_account_id: providerAccountId,
+    batch_ref: batchRef,
+    mid_ref_raw: batch.midRef,
+    mid_id: batch.midId,
+    settled_on: batch.settledOn,
+    txn_count: batch.txnCount,
+    gross_amount: batch.grossAmount,
+    refund_amount: batch.refundAmount,
+    net_amount: batch.netAmount,
+    currency: batch.currency,
+    match_status: matchStatus,
+    our_net_amount: batch.ourNetAmount,
+    problems: batch.problems,
+  });
+  if (previousStatus !== matchStatus) {
+    await writeEvent(tx, ctx, {
+      eventType:
+        matchStatus === 'matched' ? 'settlement_batch.recorded' : 'settlement_batch.mismatch',
+      entityType: 'settlement_batch',
+      entityId: id,
+      payload: {
+        batch_ref: batchRef,
+        settled_on: batch.settledOn,
+        net_amount: batch.netAmount,
+        our_net_amount: batch.ourNetAmount,
+        problems: batch.problems,
+      },
+    });
+  }
+  if (matchStatus === 'mismatch') {
+    ctx.log.warn({ batchRef, problems: batch.problems }, 'settlement batch disagrees with us');
+  } else {
+    ctx.log.info({ batchRef, txnCount: batch.txnCount }, 'settlement batch matches');
+  }
+}
+
+export async function listSettlementBatches(
+  db: Db,
+  ctx: Ctx,
+  filter: ListSettlementBatchesQuery,
+): Promise<SettlementBatchResponse[]> {
+  const rows = await withClient(db, ctx.clientId, (tx) =>
+    findSettlementBatches(tx, {
+      settledFrom: filter.settled_from,
+      settledTo: filter.settled_to,
+      midId: filter.mid_id,
+      matchStatus: filter.match_status,
+      limit: filter.limit,
+    }),
+  );
+  return rows.map(batchResponse);
+}
+
+export async function getSettlementBatch(
+  db: Db,
+  ctx: Ctx,
+  id: string,
+): Promise<SettlementBatchDetailResponse> {
+  return withClient(db, ctx.clientId, async (tx) => {
+    const batch = await findSettlementBatch(tx, id);
+    if (!batch) {
+      throw new AppError('SETTLEMENT_BATCH_NOT_FOUND', 404, 'Settlement batch not found');
+    }
+    const items = await findBatchItems(tx, batch.provider_account_id, batch.batch_ref);
+    return {
+      ...batchResponse(batch),
+      items: items.map((item) => ({
+        provider_txn_id: item.provider_txn_id,
+        type: item.kind,
+        amount: fromMinorUnits(item.settled_amount, item.currency),
+        settled_at: item.settled_at.toISOString(),
+        transaction_id: item.transaction_id ? toPublicId('transaction', item.transaction_id) : null,
+        order_id: item.order_id ? toPublicId('order', item.order_id) : null,
+        match_status:
+          item.match_status as SettlementBatchDetailResponse['items'][number]['match_status'],
+      })),
+    };
+  });
+}
+
+function batchResponse(row: SettlementBatch): SettlementBatchResponse {
+  const money = (cents: number) => fromMinorUnits(cents, row.currency);
+  return {
+    object: 'settlement_batch',
+    id: toPublicId('settlement_batch', row.id),
+    provider: 'nmi',
+    batch_ref: row.batch_ref,
+    mid_id: row.mid_id ? toPublicId('mid', row.mid_id) : null,
+    processor_id: row.mid_ref_raw,
+    settled_on: row.settled_on,
+    currency: row.currency,
+    txn_count: row.txn_count,
+    gross_amount: money(row.gross_amount),
+    refund_amount: money(row.refund_amount),
+    net_amount: money(row.net_amount),
+    our_net_amount: row.our_net_amount === null ? null : money(row.our_net_amount),
+    match_status: row.match_status as SettlementBatchResponse['match_status'],
+    problems: row.problems as string[],
+    checked_at: row.checked_at ? row.checked_at.toISOString() : null,
+  };
 }

@@ -113,11 +113,43 @@ function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
     authorization_code: answer.authcode ?? '',
     avs_response: answer.avsresponse ?? '',
     csc_response: answer.cvvresponse ?? '',
-    processor_id: call.processor_id ?? '',
+    // a refund is on its sale's processor, as on the real sandbox (12 Dec)
+    processor_id:
+      call.processor_id ??
+      records.find((r) => r.transaction_id === call.transactionid)?.processor_id ??
+      '',
     currency: call.currency ?? 'USD',
     cc_number: '4xxxxxxxxxxx1111',
     actions: [action],
   });
+}
+
+// NMI closing a batch (documented, not yet seen on a real batch: the sandbox account can't
+// settle): every record still pending settlement gets a `settle` action with the batch id,
+// for the record's own amount (a refund negative), and becomes `complete`.
+export function settleBatch(
+  nmi: Pick<FakeNmi, 'records'>,
+  batchId: string,
+  options: { at?: Date; only?: string[]; amount?: (record: FakeRecord) => string } = {},
+): FakeRecord[] {
+  const settled = nmi.records.filter(
+    (r) =>
+      r.condition === 'pendingsettlement' &&
+      (!options.only || options.only.includes(r.transaction_id)),
+  );
+  for (const record of settled) {
+    record.actions.push({
+      action_type: 'settle',
+      amount: options.amount?.(record) ?? record.actions[0]?.amount ?? '0.00',
+      success: '1',
+      response_code: '100',
+      response_text: '',
+      date: nmiDate(options.at),
+      batch_id: batchId,
+    });
+    record.condition = 'complete';
+  }
+  return settled;
 }
 
 const xml = (value: string) =>
@@ -259,6 +291,7 @@ const ALL_SCOPES = [
   'orders:read',
   'orders:write',
   'refunds:write',
+  'settlements:read',
 ];
 
 // A client with an NMI account (pointing at the fake), MIDs A and B, and one $49.99 offer.

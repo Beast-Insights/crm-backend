@@ -26,6 +26,7 @@ const DEMO_SCOPES = [
   'orders:read',
   'orders:write',
   'refunds:write',
+  'settlements:read',
 ];
 
 // Fixed ids, so re-running changes nothing and the demo always has the same campaign ids.

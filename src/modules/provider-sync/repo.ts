@@ -256,3 +256,195 @@ export async function finishReceipt(tx: Tx, id: string, error: string | null) {
     .where('id', '=', id)
     .execute();
 }
+
+// --- Settlement batches (docs/PAYMENTS.md, "Settlement batches") ---
+
+// Batches with a settle action stored since `since` (this run), plus recent ones not yet
+// matched: those are checked again, as late records or corrections can change them.
+export async function findBatchesToCheck(tx: Tx, providerAccountId: string, since: Date) {
+  const fresh = await tx
+    .selectFrom('provider.provider_record_actions as a')
+    .innerJoin('provider.provider_records as r', 'r.id', 'a.provider_record_id')
+    .select('a.batch_ref')
+    .distinct()
+    .where('r.provider_account_id', '=', providerAccountId)
+    .where('a.action_type', '=', 'settle')
+    .where('a.success', '=', true)
+    .where('a.batch_ref', 'is not', null)
+    .where('a.created_at', '>=', since)
+    .execute();
+  const open = await tx
+    .selectFrom('provider.settlement_batches')
+    .select('batch_ref')
+    .where('provider_account_id', '=', providerAccountId)
+    .where('match_status', '!=', 'matched')
+    .where('settled_on', '>=', sql<Date>`current_date - 30`)
+    .execute();
+  return [...new Set([...fresh, ...open].map((row) => row.batch_ref ?? ''))].filter(Boolean);
+}
+
+// Each NMI record settled in a batch, with the payment it matched. `kind` is refund when the
+// record is a refund or credit; the settled amount is taken unsigned, as NMI's sign for a
+// settled refund is not confirmed on a real batch yet.
+export async function findBatchItems(tx: Tx, providerAccountId: string, batchRef: string) {
+  return tx
+    .selectFrom('provider.provider_record_actions as a')
+    .innerJoin('provider.provider_records as r', 'r.id', 'a.provider_record_id')
+    .leftJoin('sales.transactions as t', (join) =>
+      join.onRef('t.client_id', '=', 'r.client_id').onRef('t.id', '=', 'r.transaction_id'),
+    )
+    .select([
+      'r.id as provider_record_id',
+      'r.provider_txn_id',
+      'r.transaction_id',
+      'r.match_status',
+      'r.mid_id',
+      'r.mid_ref_raw',
+      'r.currency',
+      'a.action_at as settled_at',
+      sql<number>`abs(a.amount)`.as('settled_amount'),
+      sql<'sale' | 'refund'>`CASE WHEN EXISTS (
+        SELECT 1 FROM provider.provider_record_actions x
+        WHERE x.client_id = r.client_id AND x.provider_record_id = r.id
+          AND x.action_type IN ('refund', 'credit')) THEN 'refund' ELSE 'sale' END`.as('kind'),
+      't.transaction_type as our_type',
+      't.amount as our_amount',
+      't.order_id',
+    ])
+    .where('r.provider_account_id', '=', providerAccountId)
+    .where('a.action_type', '=', 'settle')
+    .where('a.success', '=', true)
+    .where('a.batch_ref', '=', batchRef)
+    .orderBy('a.action_at')
+    .orderBy('r.provider_txn_id')
+    .execute();
+}
+
+export type BatchItem = Awaited<ReturnType<typeof findBatchItems>>[number];
+
+export type SettlementBatchRow = {
+  client_id: number;
+  id: string;
+  provider_account_id: string;
+  batch_ref: string;
+  mid_ref_raw: string | null;
+  mid_id: string | null;
+  settled_on: string; // YYYY-MM-DD, UTC
+  txn_count: number;
+  gross_amount: number;
+  refund_amount: number;
+  net_amount: number;
+  currency: string;
+  match_status: 'matched' | 'mismatch';
+  our_net_amount: number;
+  problems: string[];
+};
+
+// Inserted the first time, refreshed after. Returns its id and the status it had before.
+export async function upsertSettlementBatch(tx: Tx, row: SettlementBatchRow) {
+  const before = await tx
+    .selectFrom('provider.settlement_batches')
+    .select(['id', 'match_status'])
+    .where('provider_account_id', '=', row.provider_account_id)
+    .where('batch_ref', '=', row.batch_ref)
+    .executeTakeFirst();
+  const values = {
+    mid_ref_raw: row.mid_ref_raw,
+    mid_id: row.mid_id,
+    settled_on: row.settled_on,
+    txn_count: row.txn_count,
+    gross_amount: row.gross_amount,
+    refund_amount: row.refund_amount,
+    net_amount: row.net_amount,
+    currency: row.currency,
+    match_status: row.match_status,
+    our_net_amount: row.our_net_amount,
+    problems: JSON.stringify(row.problems),
+    checked_at: new Date(),
+  };
+  if (!before) {
+    await tx
+      .insertInto('provider.settlement_batches')
+      .values({
+        ...values,
+        client_id: row.client_id,
+        id: row.id,
+        provider_account_id: row.provider_account_id,
+        provider_code: 'nmi',
+        batch_ref: row.batch_ref,
+        // NMI closes the batch itself (gateway-side, terminal capture)
+        capture_mode: 'terminal',
+      })
+      .execute();
+    return { id: row.id, previousStatus: null };
+  }
+  await tx
+    .updateTable('provider.settlement_batches')
+    .set(values)
+    .where('id', '=', before.id)
+    .execute();
+  return { id: before.id, previousStatus: before.match_status };
+}
+
+const BATCH_COLUMNS = [
+  'id',
+  'provider_account_id',
+  'batch_ref',
+  'mid_id',
+  'mid_ref_raw',
+  'txn_count',
+  'gross_amount',
+  'refund_amount',
+  'net_amount',
+  'currency',
+  'match_status',
+  'our_net_amount',
+  'problems',
+  'checked_at',
+] as const;
+
+// a date column as text: pg would turn it into a local-midnight Date
+const SETTLED_ON = sql<string>`to_char(settled_on, 'YYYY-MM-DD')`.as('settled_on');
+
+export type SettlementBatchFilter = {
+  settledFrom?: string;
+  settledTo?: string;
+  midId?: string;
+  matchStatus?: string;
+  limit: number;
+};
+
+export async function listSettlementBatches(tx: Tx, filter: SettlementBatchFilter) {
+  let query = tx.selectFrom('provider.settlement_batches').select(BATCH_COLUMNS).select(SETTLED_ON);
+  if (filter.settledFrom) {
+    query = query.where('settled_on', '>=', sql<Date>`${filter.settledFrom}::date`);
+  }
+  if (filter.settledTo) {
+    query = query.where('settled_on', '<=', sql<Date>`${filter.settledTo}::date`);
+  }
+  if (filter.midId) {
+    query = query.where('mid_id', '=', filter.midId);
+  }
+  if (filter.matchStatus) {
+    query = query.where('match_status', '=', filter.matchStatus);
+  }
+  return query.orderBy('settled_on', 'desc').orderBy('batch_ref').limit(filter.limit).execute();
+}
+
+export type SettlementBatch = Awaited<ReturnType<typeof listSettlementBatches>>[number];
+
+export async function findSettlementBatch(tx: Tx, id: string) {
+  return tx
+    .selectFrom('provider.settlement_batches')
+    .select(BATCH_COLUMNS)
+    .select(SETTLED_ON)
+    .where('id', '=', id)
+    .executeTakeFirst();
+}
+
+// The database's clock: settle actions are stamped with it (created_at), so "stored this run"
+// is compared on the same clock
+export async function dbNow(tx: Tx): Promise<Date> {
+  const { rows } = await sql<{ now: Date }>`SELECT now() AS now`.execute(tx);
+  return rows[0]?.now ?? new Date();
+}

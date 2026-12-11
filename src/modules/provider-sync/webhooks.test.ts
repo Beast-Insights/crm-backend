@@ -10,6 +10,7 @@ import {
   fakeVgs,
   type PaymentsClient,
   seedPaymentsClient,
+  settleBatch,
   startFakeNmi,
 } from '../../../test/setup/payments.js';
 import { createApp } from '../../api/app.js';
@@ -232,5 +233,29 @@ describe('NMI webhooks', () => {
     expect(verifyNmiSignature(header, body, 'OTHER')).toBe(false);
     expect(verifyNmiSignature('t=n1,s=abcd', body, KEY)).toBe(false);
     expect(verifyNmiSignature(undefined, body, KEY)).toBe(false);
+  });
+
+  it('a settlement batch event syncs now: the batch is recorded and checked', async () => {
+    const { order } = await wronglyDeclined();
+    const ref = `b-${uuidv7()}`;
+    expect(settleBatch(nmi, ref)).not.toHaveLength(0);
+    const body = {
+      event_id: uuidv7(),
+      event_type: 'settlement.batch.complete',
+      event_body: { batch_id: ref },
+    };
+    const res = await deliver(body);
+    expect(res.body.outcome).toBe('processed');
+    // the sync it ran fixed the sale it found, then recorded the batch
+    expect(await orderStatus(order.id)).toBe('approved');
+    const batch = await admin
+      .selectFrom('provider.settlement_batches')
+      .select(['match_status', 'client_id'])
+      .where('batch_ref', '=', ref)
+      .executeTakeFirst();
+    expect(batch).toEqual({ match_status: 'matched', client_id: shop.clientId });
+    expect(await receipts(body.event_id)).toEqual([
+      { status: 'processed', attempt_count: 1, error: null },
+    ]);
   });
 });

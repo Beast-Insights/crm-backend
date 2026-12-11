@@ -18,6 +18,8 @@ export const ID_PREFIX = {
   event: 'evt',
   user: 'usr',
   api_key: 'key',
+  mid: 'mid',
+  settlement_batch: 'stb',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

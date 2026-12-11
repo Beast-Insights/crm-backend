@@ -20,13 +20,21 @@ export type Tx = Transaction<DB>;
 // timeout). pg then emits 'error' on the pool; with no listener Node exits. The pool has
 // already discarded that connection and opens a new one when needed, so report and go on.
 // keepAlive makes such drops rarer.
+// A connection can also drop while checked out, between two statements of a transaction (a
+// laptop asleep mid-run, 12 Dec): pg then emits 'error' on the client itself, which the pool
+// does not listen to while it's lent out. Every client gets a listener; the transaction's
+// next statement fails, it rolls back, and the pool discards the broken connection.
 export function createDb(
   connectionString: string,
   max = 10,
-  onIdleError: (error: Error) => void = () => undefined,
+  onConnectionError: (error: Error) => void = () => undefined,
 ): Db {
   const pool = new pg.Pool({ connectionString, max, keepAlive: true });
-  pool.on('error', onIdleError);
+  // reported once, by the client's own listener below; this one only keeps Node alive
+  pool.on('error', () => undefined);
+  pool.on('connect', (client) => {
+    client.on('error', onConnectionError);
+  });
   return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 }
 
