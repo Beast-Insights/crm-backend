@@ -206,3 +206,53 @@ export async function findVoidsOfSale(tx: Tx, saleId: string) {
     .orderBy('t.created_at')
     .execute();
 }
+
+// The NMI account a webhook URL names (its random token), within the client in the URL
+export async function findAccountByWebhookToken(tx: Tx, token: string) {
+  return tx
+    .selectFrom('merchant.provider_accounts')
+    .select(['id', 'api_base_url', 'credentials_secret_ref', 'webhook_secret_ref'])
+    .where('provider_code', '=', 'nmi')
+    .where('webhook_token', '=', token)
+    .where('status', '=', 'active')
+    .where('deactivated_at', 'is', null)
+    .executeTakeFirst();
+}
+
+// Webhook dedupe: false when this event was already received
+export async function insertReceipt(
+  tx: Tx,
+  row: {
+    client_id: number;
+    id: string;
+    provider_account_id: string;
+    provider_event_id: string;
+    inbound_message_id: string;
+    inbound_received_at: Date;
+  },
+) {
+  const inserted = await tx
+    .insertInto('platform.inbound_receipts')
+    .values({ ...row, provider_code: 'nmi' })
+    .onConflict((oc) =>
+      oc
+        .columns(['client_id', 'provider_code', 'provider_account_id', 'provider_event_id'])
+        .doNothing(),
+    )
+    .returning('id')
+    .executeTakeFirst();
+  return inserted !== undefined;
+}
+
+export async function finishReceipt(tx: Tx, id: string, error: string | null) {
+  await tx
+    .updateTable('platform.inbound_receipts')
+    .set((eb) => ({
+      status: error ? 'failed' : 'processed',
+      processed_at: error ? null : new Date(),
+      error,
+      attempt_count: eb('attempt_count', '+', 1),
+    }))
+    .where('id', '=', id)
+    .execute();
+}

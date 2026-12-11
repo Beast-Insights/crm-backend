@@ -130,7 +130,7 @@ export async function nmiQuery(
   ctx: Ctx,
   account: NmiAccount,
   lookup: NmiLookup,
-  transactionId: string,
+  transactionId?: string,
 ): Promise<NmiRecord[]> {
   const filter: Record<string, string> =
     'orderId' in lookup ? { order_id: lookup.orderId } : { transaction_id: lookup.providerTxnId };

@@ -165,6 +165,18 @@ try {
   );
   await seedCatalog(client);
   await seedUpsell(client);
+  // NMI webhooks: a random token in the URL, and the signing key's env var (never the key)
+  await client.query(
+    `UPDATE merchant.provider_accounts
+        SET webhook_token = coalesce(webhook_token, $2),
+            webhook_secret_ref = coalesce(webhook_secret_ref, 'env:NMI_SANDBOX_WEBHOOK_SIGNING_KEY')
+      WHERE client_id = $1 AND id = $3`,
+    [DEMO_CLIENT_ID, randomBytes(24).toString('hex'), DEMO.providerAccount],
+  );
+  const { rows: hook } = await client.query(
+    `SELECT webhook_token FROM merchant.provider_accounts WHERE client_id = $1 AND id = $2`,
+    [DEMO_CLIENT_ID, DEMO.providerAccount],
+  );
   await client.query(
     `UPDATE access.api_keys SET scopes = $2 WHERE client_id = $1 AND name = 'demo key' AND status = 'active'`,
     [DEMO_CLIENT_ID, DEMO_SCOPES],
@@ -196,6 +208,10 @@ try {
     `campaigns: "Demo store" cmp_${DEMO.campaign.replace(/-/g, '')} (offer off_${DEMO.offer.replace(/-/g, '')}, $49.99; ` +
       `upsell off_${DEMO.upsellOffer.replace(/-/g, '')}, $19.99), ` +
       `"Decline test" cmp_${DEMO.declineCampaign.replace(/-/g, '')} (offer off_${DEMO.declineOffer.replace(/-/g, '')}, $0.50)`,
+  );
+  console.log(
+    `NMI webhook URL (on the API host): /v1/webhooks/nmi/${DEMO_CLIENT_ID}/${hook[0]?.webhook_token ?? '?'}` +
+      ' (signing key from env NMI_SANDBOX_WEBHOOK_SIGNING_KEY)',
   );
   if (newKey) {
     console.log(`new demo API key (shown once, keep it in your .env as DEMO_API_KEY):\n${newKey}`);
