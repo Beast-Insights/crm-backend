@@ -1,5 +1,8 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 import {
   type NmiAction,
+  nmiQuery,
   nmiQueryRange,
   type NmiRecord,
   parseNmiDate,
@@ -11,15 +14,20 @@ import { writeEvent } from '../../platform/events.js';
 import { uuidv7 } from '../../platform/ids.js';
 import { toMinorUnits } from '../../platform/money.js';
 import { ProviderCallError } from '../../platform/provider-http.js';
+import { logInboundMessage } from '../../platform/provider-log.js';
+import { resolveSecret } from '../../platform/secrets.js';
 import { correctFromProvider, nmiAccount } from '../orders/service.js';
 import {
+  findAccountByWebhookToken,
   findCursor,
   findMidByRef,
   findNmiAccounts,
   findOurRowById,
   findOurRowByProviderId,
   findVoidsOfSale,
+  finishReceipt,
   insertProviderActions,
+  insertReceipt,
   type OurRow,
   saveCursor,
   setRecordMatch,
@@ -365,5 +373,170 @@ async function checkVoids(
     problems.push(`void: ${outcome.reason}`);
   } else if (outcome.kind === 'corrected') {
     onCorrected();
+  }
+}
+
+// ---------- NMI webhooks ----------
+// POST /v1/webhooks/nmi/{client}/{token}. NMI says something happened to a transaction; we
+// don't act on what the message says: we read that transaction from NMI's Query API and
+// match it as the sync does. So a webhook only makes the sync faster, and a lost or
+// repeated one changes nothing (the sync reads everything every 5 minutes anyway).
+
+export type WebhookOutcome =
+  | { kind: 'unknown_account' }
+  | { kind: 'bad_signature' }
+  | { kind: 'duplicate' }
+  | { kind: 'processed'; records: number }
+  | { kind: 'failed'; error: string };
+
+// Webhook-Signature: t=<nonce>,s=<hex HMAC-SHA256 of "<nonce>.<raw body>">
+export function verifyNmiSignature(header: string | undefined, body: Buffer, key: string) {
+  const parts = Object.fromEntries(
+    (header ?? '').split(',').map((part) => {
+      const at = part.indexOf('=');
+      return [part.slice(0, at).trim(), part.slice(at + 1).trim()];
+    }),
+  );
+  const nonce = parts.t;
+  const signature = parts.s;
+  if (!nonce || !signature || !/^[0-9a-f]+$/i.test(signature)) {
+    return false;
+  }
+  const expected = createHmac('sha256', key)
+    .update(Buffer.concat([Buffer.from(`${nonce}.`), body]))
+    .digest();
+  const given = Buffer.from(signature, 'hex');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+// What we need from NMI's message; everything else is only logged
+function readWebhook(body: unknown): { eventId: string | null; providerTxnId: string | null } {
+  const message = (typeof body === 'object' && body !== null ? body : {}) as Record<
+    string,
+    unknown
+  >;
+  const inner = (
+    typeof message.event_body === 'object' && message.event_body !== null ? message.event_body : {}
+  ) as Record<string, unknown>;
+  const text = (value: unknown) =>
+    typeof value === 'string' && value !== ''
+      ? value
+      : typeof value === 'number'
+        ? String(value)
+        : null;
+  return {
+    eventId: text(message.event_id),
+    providerTxnId: text(inner.transaction_id) ?? text(message.transaction_id),
+  };
+}
+
+export async function receiveNmiWebhook(
+  deps: { db: Db; env?: NodeJS.ProcessEnv },
+  request: {
+    clientId: number | null;
+    token: string;
+    rawBody: Buffer;
+    signatureHeader: string | undefined;
+    headers: Record<string, string>;
+    remoteIp: string | undefined;
+    requestId: string;
+    log: Ctx['log'];
+  },
+): Promise<WebhookOutcome> {
+  const receivedAt = new Date();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(request.rawBody.toString('utf8'));
+  } catch {
+    parsed = { _raw: request.rawBody.toString('utf8').slice(0, 10_000) };
+  }
+  const { eventId, providerTxnId } = readWebhook(parsed);
+  const account =
+    request.clientId === null
+      ? undefined
+      : await withClient(deps.db, request.clientId, (tx) =>
+          findAccountByWebhookToken(tx, request.token),
+        );
+  const log = (clientId: number | null, signatureVerified: boolean | undefined, error?: string) =>
+    logInboundMessage(deps.db, {
+      clientId,
+      provider: 'nmi',
+      providerAccountId: account?.id,
+      kind: 'webhook',
+      providerEventId: eventId ?? undefined,
+      signatureVerified,
+      headers: request.headers,
+      remoteIp: request.remoteIp,
+      body: parsed,
+      error,
+      receivedAt,
+    });
+
+  if (!account || request.clientId === null) {
+    // stored with no client: only ops can read it
+    await log(null, undefined, 'no NMI account has this webhook URL');
+    return { kind: 'unknown_account' };
+  }
+  const clientId = request.clientId;
+  const key = account.webhook_secret_ref
+    ? resolveSecret(account.webhook_secret_ref, deps.env)
+    : null;
+  const verified =
+    key !== null && verifyNmiSignature(request.signatureHeader, request.rawBody, key);
+  // logged before anything acts on it, valid or not (CLAUDE.md rule 12)
+  const messageId = await log(
+    clientId,
+    verified,
+    verified ? undefined : key ? 'bad signature' : 'no webhook signing key set',
+  );
+  if (!verified) {
+    return { kind: 'bad_signature' };
+  }
+
+  const ctx: Ctx = {
+    clientId,
+    actor: { type: 'system' },
+    requestId: request.requestId,
+    log: request.log.child({ clientId, providerEventId: eventId }),
+  };
+  const receiptId = uuidv7();
+  const fresh = await withClient(deps.db, clientId, (tx) =>
+    insertReceipt(tx, {
+      client_id: clientId,
+      id: receiptId,
+      provider_account_id: account.id,
+      provider_event_id: eventId ?? `message:${messageId}`,
+      inbound_message_id: messageId,
+      inbound_received_at: receivedAt,
+    }),
+  );
+  if (!fresh) {
+    return { kind: 'duplicate' };
+  }
+
+  try {
+    if (!providerTxnId) {
+      throw new Error('the message names no transaction');
+    }
+    const nmi = nmiAccount(
+      {
+        providerAccountId: account.id,
+        apiBaseUrl: account.api_base_url,
+        credentialsSecretRef: account.credentials_secret_ref,
+      },
+      deps.env,
+    );
+    const records = await nmiQuery(deps.db, ctx, nmi, { providerTxnId });
+    for (const record of records) {
+      await withClient(deps.db, clientId, (tx) => syncRecord(tx, ctx, account.id, record));
+    }
+    await withClient(deps.db, clientId, (tx) => finishReceipt(tx, receiptId, null));
+    return { kind: 'processed', records: records.length };
+  } catch (error) {
+    // NMI isn't asked to send it again: the sync reads this transaction within 5 minutes
+    const message = error instanceof Error ? error.message : String(error);
+    await withClient(deps.db, clientId, (tx) => finishReceipt(tx, receiptId, message));
+    ctx.log.warn({ err: error }, 'NMI webhook not processed; the sync will catch up');
+    return { kind: 'failed', error: message };
   }
 }

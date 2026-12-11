@@ -5,6 +5,7 @@ import { catalogRouter } from '../modules/catalog/router.js';
 import { customersRouter } from '../modules/customers/router.js';
 import { notesRouter } from '../modules/notes/router.js';
 import { ordersRouter } from '../modules/orders/router.js';
+import { webhooksRouter } from '../modules/provider-sync/router.js';
 import type { Db } from '../platform/db.js';
 import { AppError } from '../platform/errors.js';
 import type { Logger } from '../platform/logger.js';
@@ -32,7 +33,7 @@ const VGS_MISSING: Vgs = {
 };
 
 // Middleware order matters (docs/ARCHITECTURE.md):
-// request id → request log → body parsing → auth → idempotency → module routers → errors
+// request id → request log → webhooks (own raw body, no API key) → body parsing → auth → idempotency → module routers → errors
 export function createApp({ db, logger, vgs }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -44,6 +45,8 @@ export function createApp({ db, logger, vgs }: AppDeps): Express {
 
   app.use(requestId(logger));
   app.use(requestLog(db));
+  // before body parsing and auth: signed by NMI over the raw body, no API key
+  app.use(webhooksRouter({ db }));
   app.use(express.json({ limit: '1mb' }));
   app.use(apiKeyAuth(db));
   app.use(idempotency(db));

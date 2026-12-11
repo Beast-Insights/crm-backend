@@ -59,6 +59,7 @@ export type InboundLog = {
   body?: unknown;
   latencyMs?: number;
   error?: string;
+  receivedAt?: Date; // default now
 };
 
 export async function logInboundMessage(db: Db, entry: InboundLog): Promise<string> {
@@ -66,6 +67,7 @@ export async function logInboundMessage(db: Db, entry: InboundLog): Promise<stri
   const row = {
     client_id: entry.clientId,
     id,
+    ...(entry.receivedAt ? { received_at: entry.receivedAt } : {}),
     provider_code: entry.provider,
     provider_account_id: entry.providerAccountId ?? null,
     kind: entry.kind,
