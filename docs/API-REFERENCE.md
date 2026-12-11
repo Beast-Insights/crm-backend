@@ -2,19 +2,21 @@
 
 Every endpoint that is built today, with its request and response field by field, and real examples from the sandbox. The rules behind them (IDs, money, errors, versioning) are in `API-DESIGN.md`. The machine-readable contract is `openapi/openapi.yaml`, generated from the same schemas (`src/modules/*/schemas.ts`); when they disagree, the code wins and this file is fixed.
 
-| Endpoint                            | What it does                                                 | Scope            |
-| ----------------------------------- | ------------------------------------------------------------ | ---------------- |
-| `POST /v1/orders`                   | Create an order and charge the card                          | `orders:write`   |
-| `GET /v1/orders`                    | Search orders                                                | `orders:read`    |
-| `GET /v1/orders/{id}`               | One order with its items and payments                        | `orders:read`    |
-| `POST /v1/orders/{id}/upsells`      | Add an upsell to a paid order, charged on its saved card     | `orders:write`   |
-| `POST /v1/transactions/{id}/refund` | Refund a sale, in full or in part                            | `refunds:write`  |
-| `POST /v1/transactions/{id}/void`   | Cancel a sale before it settles                              | `refunds:write`  |
-| `GET /v1/customers`                 | Search customers                                             | `customers:read` |
-| `GET /v1/customers/{id}`            | One customer with addresses and saved cards                  | `customers:read` |
-| `GET /v1/campaigns`                 | Active campaigns with their offers and prices                | `catalog:read`   |
-| `POST /v1/notes`                    | Add a note to a customer, order, subscription or transaction | `notes:write`    |
-| `GET /v1/notes`                     | The notes on one record                                      | `notes:read`     |
+| Endpoint                            | What it does                                                 | Scope              |
+| ----------------------------------- | ------------------------------------------------------------ | ------------------ |
+| `POST /v1/orders`                   | Create an order and charge the card                          | `orders:write`     |
+| `GET /v1/orders`                    | Search orders                                                | `orders:read`      |
+| `GET /v1/orders/{id}`               | One order with its items and payments                        | `orders:read`      |
+| `POST /v1/orders/{id}/upsells`      | Add an upsell to a paid order, charged on its saved card     | `orders:write`     |
+| `POST /v1/transactions/{id}/refund` | Refund a sale, in full or in part                            | `refunds:write`    |
+| `POST /v1/transactions/{id}/void`   | Cancel a sale before it settles                              | `refunds:write`    |
+| `GET /v1/customers`                 | Search customers                                             | `customers:read`   |
+| `GET /v1/customers/{id}`            | One customer with addresses and saved cards                  | `customers:read`   |
+| `GET /v1/campaigns`                 | Active campaigns with their offers and prices                | `catalog:read`     |
+| `POST /v1/notes`                    | Add a note to a customer, order, subscription or transaction | `notes:write`      |
+| `GET /v1/notes`                     | The notes on one record                                      | `notes:read`       |
+| `GET /v1/settlement-batches`        | NMI's settlement batches, each checked against our payments  | `settlements:read` |
+| `GET /v1/settlement-batches/{id}`   | One batch with each payment settled in it                    | `settlements:read` |
 
 ---
 
@@ -581,6 +583,62 @@ Query: `entity_type` and `entity_id`, both required. **Response** `200`: a list 
 
 ---
 
+## 6a. Settlement batches
+
+A batch is the group of payments NMI settled together (at the processor's daily cut-off). The CRM builds it from NMI's records and checks it against our payments: `match_status` is `matched` when every settled payment is one of ours, approved, for the same amount, and the batch's net equals ours. Otherwise it is `mismatch`, and `problems` says why. Batches appear within minutes of NMI closing them.
+
+> The NMI sandbox can't settle (its test accounts never close a batch), so the examples below come from the test suite's NMI, not the sandbox.
+
+### `GET /v1/settlement-batches`: the batches, newest first
+
+| Query          | Type       | Rules                                   |
+| -------------- | ---------- | --------------------------------------- |
+| `settled_from` | date       | `YYYY-MM-DD`, the day NMI settled (UTC) |
+| `settled_to`   | date       |                                         |
+| `mid_id`       | id `mid_…` |                                         |
+| `match_status` | string     | `matched` or `mismatch`                 |
+| `limit`        | integer    | 1–200, default 50                       |
+
+**Response** `200`: a list of [Settlement batches](#settlement-batch).
+
+### `GET /v1/settlement-batches/{id}`: one batch and its payments
+
+**Response** `200`: the [Settlement batch](#settlement-batch) with `items`, one per payment NMI settled in it. `404 SETTLEMENT_BATCH_NOT_FOUND` if there is none, or it is another client's.
+
+```json
+{
+  "object": "settlement_batch",
+  "id": "stb_01a2652c9d1e7f30a8b45c6d7e8f9012",
+  "provider": "nmi",
+  "batch_ref": "4412",
+  "mid_id": "mid_01a25a53000070008000000000000401",
+  "processor_id": "ccprocessora",
+  "settled_on": "2026-12-12",
+  "currency": "USD",
+  "txn_count": 3,
+  "gross_amount": "99.98",
+  "refund_amount": "10.00",
+  "net_amount": "89.98",
+  "our_net_amount": "89.98",
+  "match_status": "matched",
+  "problems": [],
+  "checked_at": "2026-12-12T01:05:12.300Z",
+  "items": [
+    {
+      "provider_txn_id": "12918954211",
+      "type": "sale",
+      "amount": "49.99",
+      "settled_at": "2026-12-12T01:00:03.000Z",
+      "transaction_id": "txn_01a264bc98907271ab1e03156bc56b40",
+      "order_id": "ord_01a264bc98907271ab1e03156bc56b39",
+      "match_status": "matched"
+    }
+  ]
+}
+```
+
+---
+
 ## 7. Objects
 
 ### Order
@@ -714,6 +772,28 @@ A saved card. Never the full number.
 | `author`      | object      | `type` (`user` or `api_key`) and `id` (`usr_…` or `key_…`) |
 | `created_at`  | time        |                                                            |
 
+### Settlement batch
+
+| Field            | Type                 | Meaning                                                                                                                                                       |
+| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `object`         | `"settlement_batch"` |                                                                                                                                                               |
+| `id`             | id `stb_…`           |                                                                                                                                                               |
+| `provider`       | `"nmi"`              |                                                                                                                                                               |
+| `batch_ref`      | string               | NMI's batch id                                                                                                                                                |
+| `mid_id`         | id `mid_…` or null   | The MID, when every payment in it is on one                                                                                                                   |
+| `processor_id`   | string or null       | NMI's processor id for that MID                                                                                                                               |
+| `settled_on`     | date                 | The day NMI settled it (UTC)                                                                                                                                  |
+| `currency`       | string               |                                                                                                                                                               |
+| `txn_count`      | integer              | Payments in the batch                                                                                                                                         |
+| `gross_amount`   | money                | Sales settled                                                                                                                                                 |
+| `refund_amount`  | money                | Refunds settled                                                                                                                                               |
+| `net_amount`     | money                | Gross minus refunds, as NMI settled it                                                                                                                        |
+| `our_net_amount` | money or null        | The same, from our payments                                                                                                                                   |
+| `match_status`   | string               | `matched`, `mismatch` (see `problems`), `unchecked`                                                                                                           |
+| `problems`       | array of strings     | Why it doesn't match, e.g. `"NMI 12918954211: not one of our payments"`                                                                                       |
+| `checked_at`     | time or null         | When it was last checked                                                                                                                                      |
+| `items`          | array                | Only on `GET /v1/settlement-batches/{id}`: `provider_txn_id`, `type` (`sale`, `refund`), `amount`, `settled_at`, `transaction_id`, `order_id`, `match_status` |
+
 ---
 
 ## 8. Values
@@ -792,6 +872,7 @@ A saved card. Never the full number.
 | `INTERNAL_ERROR`                                                                                                                         | 500      | Our fault                                                                                                                                        | **Repeat with the same `Idempotency-Key`**   |
 | `PAYMENTS_NOT_CONFIGURED`                                                                                                                | 503      | Payments aren't set up on this environment                                                                                                       | Contact us                                   |
 | `CARD_LOOKUP_FAILED`                                                                                                                     | 502      | The card vault didn't answer; nothing was charged                                                                                                | Repeat with the same key                     |
+| `SETTLEMENT_BATCH_NOT_FOUND`                                                                                                             | 404      | No such settlement batch, or it belongs to another client                                                                                        |                                              |
 | `PROVIDER_NOT_CONFIGURED`, `PROVIDER_ACCOUNT_NOT_FOUND`, `VGS_NOT_CONFIGURED`, `VGS_AUTH_FAILED`, `SECRET_MISSING`, `SECRET_UNSUPPORTED` | 500, 502 | A setup problem on our side                                                                                                                      | Contact us with the `request_id`             |
 
 ---

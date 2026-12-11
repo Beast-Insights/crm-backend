@@ -3199,7 +3199,12 @@ CREATE TABLE provider.settlement_batches (
     inbound_message_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT settlement_batches_capture_mode_check CHECK ((capture_mode = ANY (ARRAY['terminal'::text, 'host'::text])))
+    match_status text DEFAULT 'unchecked'::text NOT NULL,
+    our_net_amount bigint,
+    problems jsonb DEFAULT '[]'::jsonb NOT NULL,
+    checked_at timestamp with time zone,
+    CONSTRAINT settlement_batches_capture_mode_check CHECK ((capture_mode = ANY (ARRAY['terminal'::text, 'host'::text]))),
+    CONSTRAINT settlement_batches_match_status_check CHECK ((match_status = ANY (ARRAY['unchecked'::text, 'matched'::text, 'mismatch'::text])))
 );
 
 ALTER TABLE ONLY provider.settlement_batches FORCE ROW LEVEL SECURITY;
@@ -6465,6 +6470,48 @@ CREATE INDEX workflow_runs_due_idx ON platform.workflow_runs USING btree (client
 
 
 --
+-- Name: provider_record_actions_batch_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_batch_idx ON ONLY provider.provider_record_actions USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
+-- Name: provider_record_actions_default_client_id_batch_ref_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_default_client_id_batch_ref_idx ON provider.provider_record_actions_default USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
+-- Name: provider_record_actions_y2026m12_client_id_batch_ref_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_y2026m12_client_id_batch_ref_idx ON provider.provider_record_actions_y2026m12 USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
+-- Name: provider_record_actions_y2027m01_client_id_batch_ref_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_y2027m01_client_id_batch_ref_idx ON provider.provider_record_actions_y2027m01 USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
+-- Name: provider_record_actions_y2027m02_client_id_batch_ref_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_y2027m02_client_id_batch_ref_idx ON provider.provider_record_actions_y2027m02 USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
+-- Name: provider_record_actions_y2027m03_client_id_batch_ref_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX provider_record_actions_y2027m03_client_id_batch_ref_idx ON provider.provider_record_actions_y2027m03 USING btree (client_id, batch_ref) WHERE (batch_ref IS NOT NULL);
+
+
+--
 -- Name: provider_records_our_ref_idx; Type: INDEX; Schema: provider; Owner: -
 --
 
@@ -6476,6 +6523,13 @@ CREATE INDEX provider_records_our_ref_idx ON provider.provider_records USING btr
 --
 
 CREATE INDEX provider_records_transaction_idx ON provider.provider_records USING btree (client_id, transaction_id);
+
+
+--
+-- Name: settlement_batches_settled_on_idx; Type: INDEX; Schema: provider; Owner: -
+--
+
+CREATE INDEX settlement_batches_settled_on_idx ON provider.settlement_batches USING btree (client_id, settled_on DESC);
 
 
 --
@@ -7431,6 +7485,13 @@ ALTER INDEX provider.provider_record_actions_key ATTACH PARTITION provider.provi
 
 
 --
+-- Name: provider_record_actions_default_client_id_batch_ref_idx; Type: INDEX ATTACH; Schema: provider; Owner: -
+--
+
+ALTER INDEX provider.provider_record_actions_batch_idx ATTACH PARTITION provider.provider_record_actions_default_client_id_batch_ref_idx;
+
+
+--
 -- Name: provider_record_actions_default_pkey; Type: INDEX ATTACH; Schema: provider; Owner: -
 --
 
@@ -7442,6 +7503,13 @@ ALTER INDEX provider.provider_record_actions_pkey ATTACH PARTITION provider.prov
 --
 
 ALTER INDEX provider.provider_record_actions_key ATTACH PARTITION provider.provider_record_actions_y2026_client_id_provider_record_id__key;
+
+
+--
+-- Name: provider_record_actions_y2026m12_client_id_batch_ref_idx; Type: INDEX ATTACH; Schema: provider; Owner: -
+--
+
+ALTER INDEX provider.provider_record_actions_batch_idx ATTACH PARTITION provider.provider_record_actions_y2026m12_client_id_batch_ref_idx;
 
 
 --
@@ -7473,6 +7541,13 @@ ALTER INDEX provider.provider_record_actions_key ATTACH PARTITION provider.provi
 
 
 --
+-- Name: provider_record_actions_y2027m01_client_id_batch_ref_idx; Type: INDEX ATTACH; Schema: provider; Owner: -
+--
+
+ALTER INDEX provider.provider_record_actions_batch_idx ATTACH PARTITION provider.provider_record_actions_y2027m01_client_id_batch_ref_idx;
+
+
+--
 -- Name: provider_record_actions_y2027m01_pkey; Type: INDEX ATTACH; Schema: provider; Owner: -
 --
 
@@ -7480,10 +7555,24 @@ ALTER INDEX provider.provider_record_actions_pkey ATTACH PARTITION provider.prov
 
 
 --
+-- Name: provider_record_actions_y2027m02_client_id_batch_ref_idx; Type: INDEX ATTACH; Schema: provider; Owner: -
+--
+
+ALTER INDEX provider.provider_record_actions_batch_idx ATTACH PARTITION provider.provider_record_actions_y2027m02_client_id_batch_ref_idx;
+
+
+--
 -- Name: provider_record_actions_y2027m02_pkey; Type: INDEX ATTACH; Schema: provider; Owner: -
 --
 
 ALTER INDEX provider.provider_record_actions_pkey ATTACH PARTITION provider.provider_record_actions_y2027m02_pkey;
+
+
+--
+-- Name: provider_record_actions_y2027m03_client_id_batch_ref_idx; Type: INDEX ATTACH; Schema: provider; Owner: -
+--
+
+ALTER INDEX provider.provider_record_actions_batch_idx ATTACH PARTITION provider.provider_record_actions_y2027m03_client_id_batch_ref_idx;
 
 
 --
@@ -10612,4 +10701,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261212090600'),
     ('20261213090000'),
     ('20261214090000'),
-    ('20261215090000');
+    ('20261215090000'),
+    ('20261216090000');

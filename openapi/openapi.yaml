@@ -3350,4 +3350,270 @@ paths:
                   - transactions
                   - can_retry
                   - needs_new_card
+  /v1/settlement-batches:
+    get:
+      summary: List NMI's settlement batches, newest first, each checked against our
+        payments
+      tags:
+        - Settlements
+      parameters:
+        - schema:
+            type: string
+            format: date
+          required: false
+          name: settled_from
+          in: query
+        - schema:
+            type: string
+            format: date
+          required: false
+          name: settled_to
+          in: query
+        - schema:
+            type: string
+            pattern: ^mid_[0-9a-f]{32}$
+          required: false
+          name: mid_id
+          in: query
+        - schema:
+            type: string
+            enum:
+              - matched
+              - mismatch
+          required: false
+          name: match_status
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Settlement batches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - list
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        object:
+                          type: string
+                          enum:
+                            - settlement_batch
+                        id:
+                          type: string
+                          pattern: ^stb_[0-9a-f]{32}$
+                        provider:
+                          type: string
+                          enum:
+                            - nmi
+                        batch_ref:
+                          type: string
+                        mid_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^mid_[0-9a-f]{32}$
+                        processor_id:
+                          type:
+                            - string
+                            - "null"
+                        settled_on:
+                          type: string
+                          format: date
+                        currency:
+                          type: string
+                        txn_count:
+                          type: integer
+                        gross_amount:
+                          type: string
+                        refund_amount:
+                          type: string
+                        net_amount:
+                          type: string
+                        our_net_amount:
+                          type:
+                            - string
+                            - "null"
+                        match_status:
+                          type: string
+                          enum:
+                            - unchecked
+                            - matched
+                            - mismatch
+                        problems:
+                          type: array
+                          items:
+                            type: string
+                        checked_at:
+                          type:
+                            - string
+                            - "null"
+                          format: date-time
+                      required:
+                        - object
+                        - id
+                        - provider
+                        - batch_ref
+                        - mid_id
+                        - processor_id
+                        - settled_on
+                        - currency
+                        - txn_count
+                        - gross_amount
+                        - refund_amount
+                        - net_amount
+                        - our_net_amount
+                        - match_status
+                        - problems
+                        - checked_at
+                required:
+                  - object
+                  - data
+  /v1/settlement-batches/{id}:
+    get:
+      summary: One settlement batch, with each payment NMI settled in it
+      tags:
+        - Settlements
+      parameters:
+        - schema:
+            type: string
+            pattern: ^stb_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The batch and its payments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - settlement_batch
+                  id:
+                    type: string
+                    pattern: ^stb_[0-9a-f]{32}$
+                  provider:
+                    type: string
+                    enum:
+                      - nmi
+                  batch_ref:
+                    type: string
+                  mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  processor_id:
+                    type:
+                      - string
+                      - "null"
+                  settled_on:
+                    type: string
+                    format: date
+                  currency:
+                    type: string
+                  txn_count:
+                    type: integer
+                  gross_amount:
+                    type: string
+                  refund_amount:
+                    type: string
+                  net_amount:
+                    type: string
+                  our_net_amount:
+                    type:
+                      - string
+                      - "null"
+                  match_status:
+                    type: string
+                    enum:
+                      - unchecked
+                      - matched
+                      - mismatch
+                  problems:
+                    type: array
+                    items:
+                      type: string
+                  checked_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        provider_txn_id:
+                          type: string
+                        type:
+                          type: string
+                          enum:
+                            - sale
+                            - refund
+                        amount:
+                          type: string
+                        settled_at:
+                          type: string
+                          format: date-time
+                        transaction_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
+                        order_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^ord_[0-9a-f]{32}$
+                        match_status:
+                          type: string
+                          enum:
+                            - matched
+                            - unmatched
+                            - mismatch
+                            - ignored
+                      required:
+                        - provider_txn_id
+                        - type
+                        - amount
+                        - settled_at
+                        - transaction_id
+                        - order_id
+                        - match_status
+                required:
+                  - object
+                  - id
+                  - provider
+                  - batch_ref
+                  - mid_id
+                  - processor_id
+                  - settled_on
+                  - currency
+                  - txn_count
+                  - gross_amount
+                  - refund_amount
+                  - net_amount
+                  - our_net_amount
+                  - match_status
+                  - problems
+                  - checked_at
+                  - items
 webhooks: {}

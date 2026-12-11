@@ -3,6 +3,7 @@ import '../src/modules/catalog/router.js';
 import '../src/modules/customers/router.js';
 import '../src/modules/notes/router.js';
 import '../src/modules/orders/router.js';
+import '../src/modules/provider-sync/router.js';
 
 import { writeFileSync } from 'node:fs';
 

@@ -58,6 +58,7 @@ Every object has the same frame:
 | `prd_`  | product               | `aff_`          | affiliate                          |
 | `evt_`  | event (webhooks)      | `addr_`         | address                            |
 | `note_` | note                  | `usr_` / `key_` | user / API key (as an author)      |
+| `mid_`  | MID                   | `stb_`          | settlement batch                   |
 
 - **Related objects** are embedded as a short summary (an order carries `customer: {id, email, first_name, last_name}`); the full object is one GET away.
 - **Statuses and other enums** are lowercase `snake_case` text. **New values can be added** without a new version, so integrations must handle a value they don't know (treat it as "other").
