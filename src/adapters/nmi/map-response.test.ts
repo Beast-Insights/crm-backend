@@ -34,18 +34,25 @@ describe('mapNmiResponse', () => {
     });
   });
 
-  it('maps a duplicate to a gateway rule, never a decline', () => {
+  it.each(['Duplicate transaction REFID:123', 'Duplicate order REFID:398412834'])(
+    'maps a duplicate (%s) to a gateway rule, never a decline',
+    (responsetext) => {
+      expect(mapNmiResponse({ response: '3', responsetext, response_code: '300' })).toMatchObject({
+        status: 'failed',
+        failureSource: 'gateway_rule',
+        declineCode: 'duplicate_transaction',
+      });
+    },
+  );
+
+  it('keeps a refused duplicate-window override a provider error', () => {
     expect(
       mapNmiResponse({
         response: '3',
-        responsetext: 'Duplicate transaction REFID:123',
+        responsetext: 'Overriding Duplicate Threshold is not allowed for this processor REFID:1',
         response_code: '300',
       }),
-    ).toMatchObject({
-      status: 'failed',
-      failureSource: 'gateway_rule',
-      declineCode: 'duplicate_transaction',
-    });
+    ).toMatchObject({ status: 'failed', declineCode: 'provider_error' });
   });
 
   it('maps an expired CVV alias (NMI got the alias text) to invalid card data', () => {
