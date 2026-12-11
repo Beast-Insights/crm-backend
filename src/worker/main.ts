@@ -61,7 +61,8 @@ while (state.running) {
     }
     nextRunAt.set(job.name, Date.now() + job.everyMs);
   }
-  await sleep(500, undefined, { ref: false }).catch(() => undefined);
+  // a ref'd timer: it is what keeps the process alive while every job is idle
+  await sleep(500).catch(() => undefined);
 }
 await db.destroy();
 log.info('worker stopped');

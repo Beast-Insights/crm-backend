@@ -1,9 +1,11 @@
 import type { Ctx } from '../../platform/context.js';
-import { type Db, withClient } from '../../platform/db.js';
+import { type Db, type Tx, withClient } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
 import { writeEvent } from '../../platform/events.js';
 import { uuidv7 } from '../../platform/ids.js';
 import { fromPublicId, toPublicId } from '../../platform/public-id.js';
+import { customerExistsInTx } from '../customers/service.js';
+import { salesRecordExistsInTx } from '../orders/service.js';
 import { findNotes, insertNote, type NoteRow } from './repo.js';
 import type { CreateNoteBody, ListNotesQuery, NoteResponse } from './schemas.js';
 
@@ -20,9 +22,31 @@ function entityUuid(entityType: CreateNoteBody['entity_type'], entityId: string)
   return uuid;
 }
 
+// The record the note is on must exist for this client. RLS hides other clients' records, so
+// theirs are "not found" too. Records are never deleted, so the check can't go stale.
+async function requireEntity(
+  tx: Tx,
+  entityType: CreateNoteBody['entity_type'],
+  entityId: string,
+): Promise<void> {
+  const exists =
+    entityType === 'customer'
+      ? await customerExistsInTx(tx, entityId)
+      : await salesRecordExistsInTx(tx, entityType, entityId);
+  if (!exists) {
+    throw new AppError(
+      `${entityType.toUpperCase()}_NOT_FOUND`,
+      404,
+      `No ${entityType} with this entity_id`,
+      { field: 'entity_id' },
+    );
+  }
+}
+
 export async function addNote(db: Db, ctx: Ctx, input: CreateNoteBody): Promise<NoteResponse> {
   const entityId = entityUuid(input.entity_type, input.entity_id);
   const note = await withClient(db, ctx.clientId, async (tx) => {
+    await requireEntity(tx, input.entity_type, entityId);
     const row = await insertNote(tx, {
       client_id: ctx.clientId,
       id: uuidv7(),
@@ -46,9 +70,10 @@ export async function addNote(db: Db, ctx: Ctx, input: CreateNoteBody): Promise<
 
 export async function listNotes(db: Db, ctx: Ctx, filter: ListNotesQuery): Promise<NoteResponse[]> {
   const entityId = entityUuid(filter.entity_type, filter.entity_id);
-  const rows = await withClient(db, ctx.clientId, (tx) =>
-    findNotes(tx, { entity_type: filter.entity_type, entity_id: entityId }),
-  );
+  const rows = await withClient(db, ctx.clientId, async (tx) => {
+    await requireEntity(tx, filter.entity_type, entityId);
+    return findNotes(tx, { entity_type: filter.entity_type, entity_id: entityId });
+  });
   return rows.map(toResponse);
 }
 

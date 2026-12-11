@@ -45,6 +45,7 @@ import {
   findOrderPaymentMethods,
   findReasonCode,
   findSaleReversals,
+  findSubscription,
   findTransaction,
   findTransactions,
   findUnresolvedTransactions,
@@ -730,6 +731,17 @@ async function recordUpsellResult(
     customerId: upsell.customerId,
     payload: { role: 'upsell', amount: upsell.amount },
   });
+}
+
+// Whether the order, subscription or sale exists for this client (RLS hides everyone else's).
+// For notes.
+export async function salesRecordExistsInTx(
+  tx: Tx,
+  kind: 'order' | 'subscription' | 'transaction',
+  id: string,
+): Promise<boolean> {
+  const find = { order: findOrder, subscription: findSubscription, transaction: findTransaction };
+  return (await find[kind](tx, id)) !== undefined;
 }
 
 export async function getOrder(db: Db, ctx: Ctx, id: string): Promise<OrderResponse> {

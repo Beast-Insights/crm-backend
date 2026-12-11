@@ -207,6 +207,10 @@ export async function findTransactions(tx: Tx, orderIds: string[]) {
     .execute();
 }
 
+export async function findSubscription(tx: Tx, id: string) {
+  return tx.selectFrom('sales.subscriptions').select('id').where('id', '=', id).executeTakeFirst();
+}
+
 export async function findTransaction(tx: Tx, id: string) {
   return tx.selectFrom('sales.transactions').selectAll().where('id', '=', id).executeTakeFirst();
 }
