@@ -169,6 +169,7 @@ export interface CatalogCampaigns {
   created_at: Generated<Timestamp>;
   currency: string;
   deactivated_at: Timestamp | null;
+  duplicate_order_window_seconds: Generated<number>;
   extras: Generated<Json>;
   id: string;
   name: string;

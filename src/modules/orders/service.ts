@@ -44,6 +44,7 @@ import {
   findOrderItems,
   findOrderPaymentMethods,
   findReasonCode,
+  findRecentSameOrder,
   findSaleReversals,
   findSubscription,
   findTransaction,
@@ -178,6 +179,14 @@ export async function createOrder(
       phone: body.customer.phone ?? null,
       billing: body.billing_address,
     });
+    // A double submit: refused before anything is written or sent. The customer upsert above
+    // locks the customer row, so two submits at the same moment are checked one after the other.
+    await refuseDuplicateCheckoutInTx(tx, plan.duplicateOrderWindowSeconds, {
+      customerId: customer.customerId,
+      campaignId: plan.campaignId,
+      currency: plan.currency,
+      totalAmount: subtotal,
+    });
     const paymentMethod = await attachCardInTx(tx, ctx, {
       customerId: customer.customerId,
       billingAddressId: customer.billingAddressId,
@@ -307,6 +316,28 @@ export async function createOrder(
     body,
   });
   return { httpStatus: outcome === 'unknown' ? 202 : 201, order: await getOrder(db, ctx, orderId) };
+}
+
+// The same customer, campaign and amount while an earlier checkout is pending or paid, within
+// the campaign's window: 409 DUPLICATE_ORDER, naming the earlier order. NMI no longer blocks
+// it once "Include Order ID" is on, because each order sends its own orderid.
+async function refuseDuplicateCheckoutInTx(
+  tx: Tx,
+  windowSeconds: number,
+  match: { customerId: string; campaignId: string; currency: string; totalAmount: number },
+): Promise<void> {
+  if (windowSeconds === 0) {
+    return;
+  }
+  const earlier = await findRecentSameOrder(tx, match, windowSeconds);
+  if (earlier) {
+    throw new AppError(
+      'DUPLICATE_ORDER',
+      409,
+      'The same order was placed moments ago; it is not charged again',
+      { order_id: toPublicId('order', earlier.id), order_status: earlier.status },
+    );
+  }
 }
 
 async function chargeWithCascade(
@@ -709,6 +740,19 @@ export async function addUpsell(
     });
   });
   ctx.log.info({ orderId, transactionId, status: result.status }, 'upsell answered');
+  if (result.declineCode === 'duplicate_transaction') {
+    // Our orderid is new for every charge, so NMI blocks an upsell only when the merchant
+    // compares card + amount alone: a gateway setting, not a customer problem.
+    ctx.log.error(
+      {
+        alert: 'nmi_duplicate_rule_on_upsell',
+        orderId,
+        transactionId,
+        midId: started.mid.midId,
+      },
+      'NMI blocked an upsell as a duplicate: turn on "Include Order ID when performing Duplicate Transaction check" for this NMI merchant',
+    );
+  }
   return { httpStatus: 201, order: await getOrder(db, ctx, orderId) };
 }
 

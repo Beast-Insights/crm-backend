@@ -53,7 +53,7 @@ export async function findCampaignOffers(tx: Tx, campaignIds: string[]) {
 export async function findCampaign(tx: Tx, campaignId: string) {
   return tx
     .selectFrom('catalog.campaigns')
-    .select(['id', 'name', 'currency', 'status'])
+    .select(['id', 'name', 'currency', 'status', 'duplicate_order_window_seconds'])
     .where('id', '=', campaignId)
     .executeTakeFirst();
 }
