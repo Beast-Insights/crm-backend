@@ -217,6 +217,11 @@ export async function listCustomers(
   return rows.map(toSummary);
 }
 
+// Whether the customer exists for this client (RLS hides everyone else's). For notes.
+export async function customerExistsInTx(tx: Tx, id: string): Promise<boolean> {
+  return (await findCustomer(tx, id)) !== undefined;
+}
+
 export async function getCustomer(db: Db, ctx: Ctx, id: string): Promise<CustomerResponse> {
   return withClient(db, ctx.clientId, async (tx) => {
     const customer = await findCustomer(tx, id);

@@ -556,11 +556,11 @@ No parameters. **Response** `200`: a list of [Campaigns](#campaign). Your checko
 }
 ```
 
-**Responses:** `201` the [Note](#note). `400 VALIDATION_FAILED` (for example an `entity_id` that doesn't match `entity_type`). The record itself is not checked yet: a note on an id that doesn't exist is stored, and simply never shown.
+**Responses:** `201` the [Note](#note). `400 VALIDATION_FAILED` (for example an `entity_id` that doesn't match `entity_type`). `404 CUSTOMER_NOT_FOUND`, `ORDER_NOT_FOUND`, `SUBSCRIPTION_NOT_FOUND` or `TRANSACTION_NOT_FOUND` (with `details.field` = `entity_id`) when there is no such record, or it is another client's.
 
 ### `GET /v1/notes`: the notes on one record
 
-Query: `entity_type` and `entity_id`, both required. **Response** `200`: a list of [Notes](#note), newest first.
+Query: `entity_type` and `entity_id`, both required. **Response** `200`: a list of [Notes](#note), newest first. The same `404`s as adding a note when the record doesn't exist.
 
 ```json
 {
@@ -781,7 +781,7 @@ A saved card. Never the full number.
 | `UNAUTHENTICATED`                                                                                                                        | 401      | No key, or a wrong or revoked one                                          | Check the key                                |
 | `FORBIDDEN`                                                                                                                              | 403      | The key lacks the scope                                                    | Ask for the scope                            |
 | `ROUTE_NOT_FOUND`                                                                                                                        | 404      | No such endpoint                                                           |                                              |
-| `CAMPAIGN_NOT_FOUND`, `ORDER_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `CUSTOMER_NOT_FOUND`, `NOT_FOUND`                                      | 404      | No such record, or it belongs to another client                            |                                              |
+| `CAMPAIGN_NOT_FOUND`, `ORDER_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `CUSTOMER_NOT_FOUND`, `SUBSCRIPTION_NOT_FOUND`, `NOT_FOUND`            | 404      | No such record, or it belongs to another client                            |                                              |
 | `IDEMPOTENCY_CONFLICT`                                                                                                                   | 409      | The same key was used with a different body                                | Use a new key for a new action               |
 | `IDEMPOTENCY_IN_PROGRESS`                                                                                                                | 409      | The first call with this key is still running                              | Wait, then repeat with the same key          |
 | `NOT_REFUNDABLE`                                                                                                                         | 409      | Refund or void of something that isn't an approved sale                    |                                              |
