@@ -30,6 +30,7 @@ export type MidChoice = {
 export type OrderPlan = {
   campaignId: string;
   currency: string;
+  duplicateOrderWindowSeconds: number; // 0 = no duplicate-checkout check
   campaignOfferId: string;
   offerId: string;
   offerCycleId: string;
@@ -95,6 +96,7 @@ export async function planOrderInTx(
   return {
     campaignId,
     currency: campaign.currency,
+    duplicateOrderWindowSeconds: campaign.duplicate_order_window_seconds,
     campaignOfferId: offer.campaign_offer_id,
     offerId: offer.offer_id,
     offerCycleId: offer.offer_cycle_id,

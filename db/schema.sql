@@ -619,6 +619,8 @@ CREATE TABLE catalog.campaigns (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     deactivated_at timestamp with time zone,
+    duplicate_order_window_seconds integer DEFAULT 1200 NOT NULL,
+    CONSTRAINT campaigns_duplicate_order_window_check CHECK (((duplicate_order_window_seconds >= 0) AND (duplicate_order_window_seconds <= 86400))),
     CONSTRAINT campaigns_status_check CHECK ((status = ANY (ARRAY['active'::text, 'inactive'::text])))
 );
 
@@ -10609,4 +10611,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261212090500'),
     ('20261212090600'),
     ('20261213090000'),
-    ('20261214090000');
+    ('20261214090000'),
+    ('20261215090000');

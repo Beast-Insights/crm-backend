@@ -55,6 +55,12 @@ describe('upsells and the blocklist', () => {
     app = createApp({ db, logger: createLogger('silent'), vgs: fakeVgs(nmi.url) });
     shop = await seedPaymentsClient(admin, nmi.url);
     otherShop = await seedPaymentsClient(admin, nmi.url);
+    // these tests re-order the same thing on purpose; the duplicate check has its own tests
+    await admin
+      .updateTable('catalog.campaigns')
+      .set({ duplicate_order_window_seconds: 0 })
+      .where('id', '=', shop.ids.campaign)
+      .execute();
     fraudReasonId = (
       await admin
         .selectFrom('ref.reason_codes')

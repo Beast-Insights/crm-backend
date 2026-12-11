@@ -30,6 +30,15 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 - Only on an `approved` order. A decline fails only the item; the order stays approved. **No cascade.**
 - A paid upsell adds to the order's total. The order's refund/void status is worked out across **all** its sales: `voided` only if every sale was voided, `refunded` only if every sale was taken back in full, else `partially_refunded`.
 
+## Duplicate charges
+
+NMI blocks the same card + amount within 20 minutes. That also blocked **upsells priced like the first charge**, so every NMI merchant has **"Include Order ID when performing Duplicate Transaction check"** on (see the sandbox facts below): NMI then blocks only a resend of the same `orderid`, and our `orderid` is new for every charge. That leaves a **double submit** at checkout (two clicks, a refresh) to us:
+
+- **Checkout:** before anything is written or sent, an order by the **same customer, on the same campaign, for the same amount and currency**, created within the campaign's `duplicate_order_window_seconds` (default 1200; 0 = off) and still `pending`, `approved` or `partially_refunded`, refuses the new one: `409 DUPLICATE_ORDER`, `details.order_id` = the earlier order. A declined, failed, rejected, refunded or voided order doesn't count, so a retry with another card works. Two submits at the same moment are checked one after the other: the customer upsert locks the customer row until the order is written.
+- **Upsells** are never checked: each is a deliberate new charge.
+- **Alert:** an upsell that NMI still blocks as a duplicate means that merchant's gateway setting is missing. It is logged at error level with `alert: "nmi_duplicate_rule_on_upsell"` and the MID.
+- **Checkout pages** keep one Idempotency-Key per checkout attempt, so a double click is the same request, not a second order.
+
 ## Blocklist
 
 Checked **before every charge** (checkout and upsell), in the same database transaction that writes the order or item, so it costs no extra round trip.

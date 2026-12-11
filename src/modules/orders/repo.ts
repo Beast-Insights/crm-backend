@@ -211,6 +211,28 @@ export async function findSubscription(tx: Tx, id: string) {
   return tx.selectFrom('sales.subscriptions').select('id').where('id', '=', id).executeTakeFirst();
 }
 
+// A checkout by the same customer, on the same campaign, for the same amount, created in the
+// last `windowSeconds` and still pending or paid: a double submit (docs/PAYMENTS.md).
+export async function findRecentSameOrder(
+  tx: Tx,
+  match: { customerId: string; campaignId: string; currency: string; totalAmount: number },
+  windowSeconds: number,
+) {
+  return tx
+    .selectFrom('sales.orders')
+    .select(['id', 'status'])
+    .where('customer_id', '=', match.customerId)
+    .where('campaign_id', '=', match.campaignId)
+    .where('currency', '=', match.currency)
+    .where('total_amount', '=', match.totalAmount)
+    .where('order_type', 'in', ['straight_sale', 'subscription_initial'])
+    .where('status', 'in', ['pending', 'approved', 'partially_refunded'])
+    .where('created_at', '>', sql<Date>`now() - make_interval(secs => ${windowSeconds})`)
+    .orderBy('created_at', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+}
+
 export async function findTransaction(tx: Tx, id: string) {
   return tx.selectFrom('sales.transactions').selectAll().where('id', '=', id).executeTakeFirst();
 }
