@@ -819,6 +819,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -870,6 +875,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -1086,6 +1092,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -1137,6 +1148,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -1517,6 +1529,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -1568,6 +1585,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -1816,6 +1834,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -1867,6 +1890,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -2083,6 +2107,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -2134,6 +2163,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -2381,6 +2411,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -2432,6 +2467,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -2648,6 +2684,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -2699,6 +2740,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -2943,6 +2985,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -2994,6 +3041,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text
@@ -3210,6 +3258,11 @@ paths:
                             - string
                             - "null"
                           pattern: ^txn_[0-9a-f]{32}$
+                        corrects:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^txn_[0-9a-f]{32}$
                         decline_code:
                           type:
                             - string
@@ -3261,6 +3314,7 @@ paths:
                         - attempt_no
                         - retry_kind
                         - parent_transaction_id
+                        - corrects
                         - decline_code
                         - customer_message
                         - response_text

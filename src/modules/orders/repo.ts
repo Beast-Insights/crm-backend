@@ -187,6 +187,7 @@ export async function findTransactions(tx: Tx, orderIds: string[]) {
       't.attempt_no',
       't.retry_kind',
       't.parent_transaction_id',
+      't.corrects_transaction_id',
       't.decline_code',
       'd.customer_message',
       't.raw_response_text',
@@ -346,4 +347,79 @@ export async function findSaleReversals(tx: Tx, orderId: string) {
     reversed: Number(r.reversed),
     voided: r.voided,
   }));
+}
+
+const NOT_COPIED = new Set(['id', 'created_at', 'updated_at', 'requested_at']);
+
+// A correction (provider sync): a copy of the wrong row with the provider's result, linked
+// to it. Never sent anywhere, so no idempotency key and no actor: the sync made it.
+export async function insertCorrection(
+  tx: Tx,
+  wrongId: string,
+  id: string,
+  result: TransactionResult,
+) {
+  const wrong = await tx
+    .selectFrom('sales.transactions')
+    .selectAll()
+    .where('id', '=', wrongId)
+    .executeTakeFirstOrThrow();
+  // everything but the row's own id and timestamps
+  const copy = Object.fromEntries(
+    Object.entries(wrong).filter(([column]) => !NOT_COPIED.has(column)),
+  ) as Omit<typeof wrong, 'id' | 'created_at' | 'updated_at' | 'requested_at'>;
+  await tx
+    .insertInto('sales.transactions')
+    .values({
+      ...copy,
+      ...result,
+      id,
+      root_transaction_id: wrong.root_transaction_id,
+      corrects_transaction_id: wrongId,
+      source: 'reconciliation',
+      idempotency_key: null,
+      actor_api_key_id: null,
+      actor_user_id: null,
+    })
+    .execute();
+}
+
+// The correction already recorded for a row, if any
+export async function findCorrection(tx: Tx, wrongId: string) {
+  return tx
+    .selectFrom('sales.transactions')
+    .select(['id', 'status'])
+    .where('corrects_transaction_id', '=', wrongId)
+    .executeTakeFirst();
+}
+
+// Another approved sale for the same item (a cascade that NMI shows charged twice)
+export async function hasOtherApprovedSale(tx: Tx, itemId: string, exceptId: string) {
+  const row = await tx
+    .selectFrom('sales.transactions')
+    .select('id')
+    .where('order_item_id', '=', itemId)
+    .where('transaction_type', '=', 'sale')
+    .where('status', '=', 'approved')
+    .where('id', '<>', exceptId)
+    .where((eb) =>
+      eb.or([
+        eb('corrects_transaction_id', 'is', null),
+        eb('corrects_transaction_id', '<>', exceptId),
+      ]),
+    )
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+export async function reasonCodeOf(tx: Tx, reasonCodeId: string | null): Promise<string | null> {
+  if (!reasonCodeId) {
+    return null;
+  }
+  const row = await tx
+    .selectFrom('ref.reason_codes')
+    .select('code')
+    .where('id', '=', reasonCodeId)
+    .executeTakeFirst();
+  return row?.code ?? null;
 }
