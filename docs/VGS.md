@@ -55,7 +55,7 @@ The API asks VGS's card API for the card's BIN, last 4, brand and fingerprint. I
 
 1. `npm run db:seed -- --env sandbox` (demo catalog, NMI sandbox account, MIDs A and B).
 2. Start the API (on the sandbox database), then `ngrok http 4100`. Set the inbound route's upstream to the ngrok URL.
-3. `npm run demo:order`: sends NMI's public test Visa through the inbound host. Expect **201, Approved**.
+3. `npm run demo:order`: sends NMI's public test Visa through the inbound host. Expect **201, Approved**. Add `--upsell` to then charge the $19.99 upsell on the saved card (sent straight to the API, no card details): expect the upsell item `paid`, and at NMI a second sale on the same processor with `stored_credential_indicator=used` and `initial_transaction_id` set.
 4. `npm run demo:order -- --decline`: $0.50, which the NMI sandbox declines. Expect **201, Declined**, after one cascade try on MID B **without the CVV**.
 
 If the API logs show a raw card number anywhere, stop: the inbound route isn't redacting. Check the field paths above.

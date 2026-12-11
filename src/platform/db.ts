@@ -16,10 +16,18 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value: string) => {
 export type Db = Kysely<DB>;
 export type Tx = Transaction<DB>;
 
-export function createDb(connectionString: string, max = 10): Db {
-  return new Kysely<DB>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max }) }),
-  });
+// The server or network can drop an idle pooled connection (a sleeping laptop, Azure's idle
+// timeout). pg then emits 'error' on the pool; with no listener Node exits. The pool has
+// already discarded that connection and opens a new one when needed, so report and go on.
+// keepAlive makes such drops rarer.
+export function createDb(
+  connectionString: string,
+  max = 10,
+  onIdleError: (error: Error) => void = () => undefined,
+): Db {
+  const pool = new pg.Pool({ connectionString, max, keepAlive: true });
+  pool.on('error', onIdleError);
+  return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 }
 
 // Every query on client data runs through here. It opens a transaction and sets

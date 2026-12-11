@@ -6,7 +6,9 @@ import { createApp } from './app.js';
 
 const config = loadConfig();
 const logger = createLogger(config.LOG_LEVEL);
-const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX);
+const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX, (error) => {
+  logger.warn({ err: error }, 'idle database connection dropped');
+});
 // card payments need VGS; without VGS_VAULT_ID the API still serves everything else
 const vgs = config.VGS_VAULT_ID ? createVgs(config) : undefined;
 if (!vgs) {

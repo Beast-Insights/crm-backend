@@ -5,6 +5,8 @@
 //   npm run demo:order -- --decline    declined sale ($0.50, "Decline test": NMI declines under $1)
 //   add --card mastercard|discover for another of NMI's test cards (default visa).
 //   add --quantity 2 (or 3, …) for another amount: NMI blocks the same card + amount for 20 minutes.
+//   add --upsell to then add the $19.99 upsell on the saved card: sent straight to the API
+//   (SANDBOX_API_URL, default http://localhost:4100), with no card details.
 // Needs in .env: VGS_VAULT_ID, SANDBOX_DEMO_API_KEY. The VGS routes: docs/VGS.md.
 import { randomUUID } from 'node:crypto';
 
@@ -20,6 +22,7 @@ if (process.env.VGS_ENV === 'live') {
 }
 
 const decline = process.argv.includes('--decline');
+const upsell = process.argv.includes('--upsell');
 const TEST_CARDS = {
   visa: { number: '4111111111111111', cvv: '999' },
   mastercard: { number: '5431111111111111', cvv: '999' },
@@ -79,8 +82,30 @@ const response = await fetch(url, {
 });
 const text = await response.text();
 console.log(`HTTP ${response.status} in ${Date.now() - started} ms`);
+let placed;
 try {
-  console.log(JSON.stringify(JSON.parse(text), null, 2));
+  placed = JSON.parse(text);
+  console.log(JSON.stringify(placed, null, 2));
 } catch {
   console.log(text.slice(0, 2000));
+}
+
+if (upsell) {
+  if (placed?.status !== 'approved') {
+    console.error('No upsell: the order is not approved');
+    process.exit(1);
+  }
+  const api = process.env.SANDBOX_API_URL ?? 'http://localhost:4100';
+  const upsellStarted = Date.now();
+  const upsellResponse = await fetch(`${api}/v1/orders/${placed.id}/upsells`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${key}`,
+      'content-type': 'application/json',
+      'idempotency-key': randomUUID(),
+    },
+    body: JSON.stringify({ offer_id: 'off_01a25a53000070008000000000000221', quantity: 1 }),
+  });
+  console.log(`\nupsell: HTTP ${upsellResponse.status} in ${Date.now() - upsellStarted} ms`);
+  console.log(JSON.stringify(await upsellResponse.json(), null, 2));
 }
