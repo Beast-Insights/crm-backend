@@ -1,7 +1,9 @@
 // Turns an NMI transact.php answer into our transaction result (docs/PAYMENTS.md).
 // Sandbox findings (crm-spikes, 9 Dec): response 1 = approved, 2 = declined by the bank,
 // 3 = error. "Duplicate transaction" is NMI's own rule (same card + amount, 20 min), never
-// an issuer decline.
+// an issuer decline. With the merchant setting "Include Order ID when performing Duplicate
+// Transaction check" (11 Dec) the rule also needs the same orderid, and the text is
+// "Duplicate order".
 
 export type NmiFields = Record<string, string | undefined>;
 
@@ -53,7 +55,7 @@ export function mapNmiResponse(fields: NmiFields): ChargeResult {
     result = { status: 'approved', failureSource: null, declineCode: null };
   } else if (fields.response === '2') {
     result = { status: 'declined', failureSource: 'issuer', declineCode: 'generic_decline' };
-  } else if (/duplicate transaction/i.test(text)) {
+  } else if (/duplicate (transaction|order)/i.test(text)) {
     result = {
       status: 'failed',
       failureSource: 'gateway_rule',
