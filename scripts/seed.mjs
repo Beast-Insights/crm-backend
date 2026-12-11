@@ -40,10 +40,14 @@ const DEMO = {
   declineProduct: id(0x210),
   declineOffer: id(0x211),
   declineCycle: id(0x212),
+  upsellProduct: id(0x220),
+  upsellOffer: id(0x221),
+  upsellCycle: id(0x222),
   campaign: id(0x300),
   campaignOffer: id(0x301),
   declineCampaign: id(0x310),
   declineCampaignOffer: id(0x311),
+  upsellCampaignOffer: id(0x302),
 };
 
 // The demo catalog and the NMI sandbox account with its two test processors.
@@ -91,6 +95,16 @@ async function seedCatalog(db) {
       'Decline test (NMI sandbox declines under $1.00)',
       50,
     ],
+    [
+      DEMO.upsellProduct,
+      DEMO.upsellOffer,
+      DEMO.upsellCycle,
+      3,
+      'DEMO-NIGHT-CREAM',
+      'Night Cream 50 ml',
+      'Night Cream add-on (upsell)',
+      1999,
+    ],
   ];
   for (const [product, offer, cycle, no, sku, productName, offerName, price] of products) {
     await insert(
@@ -131,6 +145,15 @@ async function seedCatalog(db) {
   }
 }
 
+// The Demo store's upsell, offered after the first purchase (POST /v1/orders/{id}/upsells)
+async function seedUpsell(db) {
+  await db.query(
+    `INSERT INTO catalog.campaign_offers (client_id, id, campaign_id, offer_id, role, position)
+     VALUES ($1, $2, $3, $4, 'upsell', 1) ON CONFLICT DO NOTHING`,
+    [DEMO_CLIENT_ID, DEMO.upsellCampaignOffer, DEMO.campaign, DEMO.upsellOffer],
+  );
+}
+
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 try {
@@ -141,6 +164,7 @@ try {
     [DEMO_CLIENT_ID],
   );
   await seedCatalog(client);
+  await seedUpsell(client);
   await client.query(
     `UPDATE access.api_keys SET scopes = $2 WHERE client_id = $1 AND name = 'demo key' AND status = 'active'`,
     [DEMO_CLIENT_ID, DEMO_SCOPES],
@@ -169,7 +193,8 @@ try {
     `demo client ${DEMO_CLIENT_ID} ready on ${envName} (scopes: ${DEMO_SCOPES.join(', ')})`,
   );
   console.log(
-    `campaigns: "Demo store" cmp_${DEMO.campaign.replace(/-/g, '')} (offer off_${DEMO.offer.replace(/-/g, '')}, $49.99), ` +
+    `campaigns: "Demo store" cmp_${DEMO.campaign.replace(/-/g, '')} (offer off_${DEMO.offer.replace(/-/g, '')}, $49.99; ` +
+      `upsell off_${DEMO.upsellOffer.replace(/-/g, '')}, $19.99), ` +
       `"Decline test" cmp_${DEMO.declineCampaign.replace(/-/g, '')} (offer off_${DEMO.declineOffer.replace(/-/g, '')}, $0.50)`,
   );
   if (newKey) {

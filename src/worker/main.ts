@@ -32,7 +32,9 @@ const JOBS: Job[] = [
 
 const config = loadConfig();
 const log = createLogger(config.LOG_LEVEL).child({ process: 'worker' });
-const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX);
+const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX, (error) => {
+  log.warn({ err: error }, 'idle database connection dropped');
+});
 
 const state = { running: true };
 process.on('SIGTERM', () => (state.running = false));
