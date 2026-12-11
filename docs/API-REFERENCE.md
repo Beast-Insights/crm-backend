@@ -330,6 +330,7 @@ Example (sandbox order 100001: paid, then $10.00 refunded):
       "attempt_no": 1,
       "retry_kind": null,
       "parent_transaction_id": null,
+      "corrects": null,
       "decline_code": null,
       "customer_message": null,
       "response_text": "SUCCESS",
@@ -352,6 +353,7 @@ Example (sandbox order 100001: paid, then $10.00 refunded):
       "attempt_no": 1,
       "retry_kind": null,
       "parent_transaction_id": "txn_01a25f7fc0be7604bc907f18f3665928",
+      "corrects": null,
       "decline_code": null,
       "customer_message": null,
       "response_text": "SUCCESS",
@@ -625,28 +627,29 @@ What lists return: `object`, `id`, `order_no`, `client_order_ref`, `status`, `cu
 
 One attempt to move money: a sale, a refund or a void.
 
-| Field                   | Type            | Meaning                                                                                                       |
-| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `object`                | `"transaction"` |                                                                                                               |
-| `id`                    | id `txn_…`      | Use it to refund or void a sale                                                                               |
-| `type`                  | string          | `sale`, `refund`, `void`                                                                                      |
-| `status`                | string          | [Transaction status](#transaction-status)                                                                     |
-| `amount`                | money           |                                                                                                               |
-| `currency`              | string          |                                                                                                               |
-| `attempt_no`            | integer         | 1 for the first try; 2 for the automatic retry on another account                                             |
-| `retry_kind`            | string, null    | `cascade` for that automatic retry; otherwise `null`                                                          |
-| `parent_transaction_id` | id, null        | For a refund or void: the sale it reverses                                                                    |
-| `decline_code`          | string, null    | Why it didn't go through ([decline codes](#decline-codes))                                                    |
-| `customer_message`      | string, null    | Safe to show the customer                                                                                     |
-| `response_text`         | string, null    | The payment company's own text (`SUCCESS`, `DECLINE`). For your team, not the customer                        |
-| `auth_code`             | string, null    | The bank's approval code                                                                                      |
-| `avs`                   | string, null    | The address check result, as the bank sent it (`Y`, `N`, `Z`, …)                                              |
-| `cvv`                   | string, null    | The security code check: `M` matched, `N` didn't, `P` not checked, `S` should have been sent, `U` unavailable |
-| `cvv_sent`              | boolean         | Whether the security code was sent on this try (only on the first)                                            |
-| `descriptor`            | string, null    | The name on the customer's card statement                                                                     |
-| `refundable_amount`     | money, null     | Sales only: what can still be refunded                                                                        |
-| `reason_code`           | string, null    | Refunds and voids: the [reason](#reasons) given                                                               |
-| `created_at`            | time            |                                                                                                               |
+| Field                   | Type            | Meaning                                                                                                                                                                                                                                     |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `object`                | `"transaction"` |                                                                                                                                                                                                                                             |
+| `id`                    | id `txn_…`      | Use it to refund or void a sale                                                                                                                                                                                                             |
+| `type`                  | string          | `sale`, `refund`, `void`                                                                                                                                                                                                                    |
+| `status`                | string          | [Transaction status](#transaction-status)                                                                                                                                                                                                   |
+| `amount`                | money           |                                                                                                                                                                                                                                             |
+| `currency`              | string          |                                                                                                                                                                                                                                             |
+| `attempt_no`            | integer         | 1 for the first try; 2 for the automatic retry on another account                                                                                                                                                                           |
+| `retry_kind`            | string, null    | `cascade` for that automatic retry; otherwise `null`                                                                                                                                                                                        |
+| `parent_transaction_id` | id, null        | For a refund or void: the sale it reverses                                                                                                                                                                                                  |
+| `corrects`              | id, null        | Rarely set. Our record of a payment was wrong and NMI's own record shows the real result: this transaction states it, and the one it names keeps its original status. Read the order's `status` as usual; it already follows the correction |
+| `decline_code`          | string, null    | Why it didn't go through ([decline codes](#decline-codes))                                                                                                                                                                                  |
+| `customer_message`      | string, null    | Safe to show the customer                                                                                                                                                                                                                   |
+| `response_text`         | string, null    | The payment company's own text (`SUCCESS`, `DECLINE`). For your team, not the customer                                                                                                                                                      |
+| `auth_code`             | string, null    | The bank's approval code                                                                                                                                                                                                                    |
+| `avs`                   | string, null    | The address check result, as the bank sent it (`Y`, `N`, `Z`, …)                                                                                                                                                                            |
+| `cvv`                   | string, null    | The security code check: `M` matched, `N` didn't, `P` not checked, `S` should have been sent, `U` unavailable                                                                                                                               |
+| `cvv_sent`              | boolean         | Whether the security code was sent on this try (only on the first)                                                                                                                                                                          |
+| `descriptor`            | string, null    | The name on the customer's card statement                                                                                                                                                                                                   |
+| `refundable_amount`     | money, null     | Sales only: what can still be refunded                                                                                                                                                                                                      |
+| `reason_code`           | string, null    | Refunds and voids: the [reason](#reasons) given                                                                                                                                                                                             |
+| `created_at`            | time            |                                                                                                                                                                                                                                             |
 
 ### Customer
 

@@ -1566,6 +1566,7 @@ export interface SalesTransactions {
   client_id: number;
   cof_anchor_id: string | null;
   cof_type: Generated<string>;
+  corrects_transaction_id: string | null;
   created_at: Generated<Timestamp>;
   currency: string;
   cvv_check: string | null;

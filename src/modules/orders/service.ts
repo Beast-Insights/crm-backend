@@ -39,6 +39,7 @@ import {
   addToOrderTotals,
   countOrderItems,
   findApprovedInitialSale,
+  findCorrection,
   findOrder,
   findOrderItems,
   findOrderPaymentMethods,
@@ -48,10 +49,13 @@ import {
   findTransactions,
   findUnresolvedTransactions,
   hasApprovedVoid,
+  hasOtherApprovedSale,
+  insertCorrection,
   insertOrder,
   insertOrderItem,
   insertTransaction,
   nextOrderNo,
+  reasonCodeOf,
   resolveIfUnresolved,
   resolveTransaction,
   searchOrders,
@@ -85,7 +89,7 @@ export type PaymentsDeps = { db: Db; vgs: Vgs; env?: NodeJS.ProcessEnv };
 const MAX_ATTEMPTS = 2;
 const DEFAULT_NMI_URL = 'https://sandbox.nmi.com/api';
 
-function nmiAccount(
+export function nmiAccount(
   mid: Pick<MidChoice, 'providerAccountId' | 'apiBaseUrl' | 'credentialsSecretRef'>,
   env?: NodeJS.ProcessEnv,
 ): NmiAccount {
@@ -99,7 +103,7 @@ function nmiAccount(
   };
 }
 
-function resultColumns(result: NmiResult): TransactionResult {
+function resultColumns(result: ChargeResult): TransactionResult {
   return {
     status: result.status,
     failure_source: result.failureSource,
@@ -815,6 +819,9 @@ export async function getOrder(db: Db, ctx: Ctx, id: string): Promise<OrderRespo
         parent_transaction_id: t.parent_transaction_id
           ? toPublicId('transaction', t.parent_transaction_id)
           : null,
+        corrects: t.corrects_transaction_id
+          ? toPublicId('transaction', t.corrects_transaction_id)
+          : null,
         decline_code: t.decline_code,
         customer_message: t.customer_message,
         response_text: t.raw_response_text,
@@ -1119,6 +1126,106 @@ export async function adjustSale(
 //   notSentAfterMs, and until then asked again
 // - more than one NMI record for one of our ids: left as it is, for a person to look at
 
+// The provider sync found NMI approved a payment we recorded as declined or failed
+// (docs/PAYMENTS.md, "Provider sync"). A final status never changes, so this adds a
+// correction row with NMI's result, linked to the wrong one, and the order follows as it
+// would have on a live answer. Only toward approved: if WE say approved and NMI doesn't,
+// or the money no longer adds up, a person decides ('review'); nothing is changed.
+export type CorrectionOutcome =
+  | { kind: 'corrected'; id: string }
+  | { kind: 'already_corrected'; id: string }
+  | { kind: 'review'; reason: string };
+
+export async function correctFromProvider(
+  tx: Tx,
+  ctx: Ctx,
+  wrongId: string,
+  result: ChargeResult,
+): Promise<CorrectionOutcome> {
+  const existing = await findCorrection(tx, wrongId);
+  if (existing) {
+    return { kind: 'already_corrected', id: existing.id };
+  }
+  const wrong = await findTransaction(tx, wrongId);
+  if (!wrong || !['declined', 'failed'].includes(wrong.status) || result.status !== 'approved') {
+    return {
+      kind: 'review',
+      reason: `we recorded ${wrong?.status ?? 'nothing'}, NMI ${result.status}`,
+    };
+  }
+  const order = await findOrder(tx, wrong.order_id);
+  if (!order) {
+    throw new Error('transaction without order');
+  }
+  const sale = wrong.parent_transaction_id
+    ? await findTransaction(tx, wrong.parent_transaction_id)
+    : undefined;
+  if (wrong.transaction_type !== 'sale') {
+    // the refund cap would refuse it: the money no longer adds up
+    if (sale?.status !== 'approved') {
+      return { kind: 'review', reason: 'its sale is not approved' };
+    }
+    if ((await sumRefunded(tx, sale.id)) + wrong.amount > sale.amount) {
+      return { kind: 'review', reason: 'it would take back more than the sale' };
+    }
+  }
+
+  const id = uuidv7();
+  await insertCorrection(tx, wrongId, id, resultColumns(result));
+  await writeEvent(tx, ctx, {
+    eventType: 'transaction.corrected',
+    entityType: 'transaction',
+    entityId: id,
+    orderId: wrong.order_id,
+    customerId: order.customer_id,
+    payload: {
+      corrects: wrongId,
+      transaction_type: wrong.transaction_type,
+      amount: wrong.amount,
+      previous_status: wrong.status,
+      status: result.status,
+      provider_txn_id: result.providerTxnId,
+    },
+  });
+  const found = { resolved_by: 'provider_sync', corrects: wrongId };
+
+  if (wrong.transaction_type === 'sale') {
+    // a cascade that NMI shows charged on two MIDs: recorded, and a person must refund one
+    if (wrong.order_item_id && (await hasOtherApprovedSale(tx, wrong.order_item_id, id))) {
+      return { kind: 'review', reason: 'the customer was charged twice for one item' };
+    }
+    if (wrong.charge_role === 'upsell' && wrong.order_item_id) {
+      await recordUpsellResult(tx, ctx, {
+        orderId: wrong.order_id,
+        itemId: wrong.order_item_id,
+        customerId: order.customer_id,
+        amount: wrong.amount,
+        status: 'approved',
+      });
+    } else {
+      await markOrderPaid(tx, ctx, wrong.order_id, order.customer_id, wrong.payment_method_id);
+    }
+    return { kind: 'corrected', id };
+  }
+
+  await recordAdjustmentResult(
+    tx,
+    ctx,
+    {
+      kind: wrong.transaction_type as AdjustKind,
+      id,
+      orderId: wrong.order_id,
+      saleId: sale?.id ?? '',
+      saleItemId: sale?.order_item_id ?? null,
+      amount: wrong.amount,
+      reasonCode: await reasonCodeOf(tx, wrong.reason_code_id),
+    },
+    'approved',
+    found,
+  );
+  return { kind: 'corrected', id };
+}
+
 export type StatusCheckOptions = {
   unknownAfterMs: number;
   pendingAfterMs: number;
@@ -1195,7 +1302,7 @@ export async function checkPaymentStatuses(
       const columns =
         finding.kind === 'result'
           ? {
-              ...resultColumns({ ...finding.result, outboundRequestId: '' }),
+              ...resultColumns(finding.result),
               resolved_by: 'reconciliation' as const,
             }
           : NOT_SENT_RESULT;

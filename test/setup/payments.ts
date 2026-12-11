@@ -29,14 +29,23 @@ export type FakeRecord = {
   authorization_code: string;
   avs_response: string;
   csc_response: string;
+  processor_id: string;
+  currency: string;
+  cc_number: string;
   actions: {
     action_type: string;
     amount: string;
     success: '0' | '1';
     response_code: string;
     response_text: string;
+    date: string; // UTC, YYYYMMDDhhmmss
+    batch_id: string;
   }[];
 };
+
+// NMI's date format, UTC
+export const nmiDate = (date: Date = new Date()) =>
+  date.toISOString().replace(/[-:T]/g, '').slice(0, 14);
 
 export type FakeNmi = {
   url: string;
@@ -72,7 +81,8 @@ export function defaultNmiAnswer(call: NmiCall): string {
 }
 
 // What NMI keeps after a transact.php call: a sale or refund is a record of its own; a void
-// is an action on the sale's record (sandbox findings, docs/PAYMENTS.md).
+// is an action on the sale's record, and sending one (even refused) rewrites the sale
+// record's order_id to the void's (sandbox findings, docs/PAYMENTS.md).
 function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
   const answer = Object.fromEntries(new URLSearchParams(outcome.replaceAll(' ', '%20')));
   const success = answer.response === '1' ? '1' : '0';
@@ -82,10 +92,13 @@ function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
     success,
     response_code: answer.response_code ?? '',
     response_text: answer.responsetext ?? '',
+    date: nmiDate(),
+    batch_id: '0',
   } as const;
   if (call.type === 'void') {
     const sale = records.find((r) => r.transaction_id === call.transactionid);
     if (sale) {
+      sale.order_id = call.orderid ?? sale.order_id;
       sale.actions.push({ ...action, amount: sale.actions[0]?.amount ?? '' });
       if (success === '1') {
         sale.condition = 'canceled';
@@ -100,6 +113,9 @@ function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
     authorization_code: answer.authcode ?? '',
     avs_response: answer.avsresponse ?? '',
     csc_response: answer.cvvresponse ?? '',
+    processor_id: call.processor_id ?? '',
+    currency: call.currency ?? 'USD',
+    cc_number: '4xxxxxxxxxxx1111',
     actions: [action],
   });
 }
@@ -107,10 +123,23 @@ function keep(records: FakeRecord[], call: NmiCall, outcome: string) {
 const xml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+// By order_id, by transaction_id, or (as NMI does) every record with ANY action dated in
+// start_date..end_date, a page at a time (result_limit, page_number from 0)
 function queryXml(records: FakeRecord[], query: NmiCall): string {
-  const found = records.filter((r) =>
-    query.order_id ? r.order_id === query.order_id : r.transaction_id === query.transaction_id,
-  );
+  let found: FakeRecord[];
+  if (query.start_date) {
+    const from = query.start_date;
+    const until = query.end_date ?? '99999999999999';
+    const size = Number(query.result_limit ?? '1000');
+    const page = Number(query.page_number ?? '0');
+    found = records
+      .filter((r) => r.actions.some((a) => a.date >= from && a.date <= until))
+      .slice(page * size, (page + 1) * size);
+  } else {
+    found = records.filter((r) =>
+      query.order_id ? r.order_id === query.order_id : r.transaction_id === query.transaction_id,
+    );
+  }
   const body = found
     .map((r) => {
       const { actions, ...fields } = r;

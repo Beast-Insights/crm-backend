@@ -3861,6 +3861,7 @@ CREATE TABLE sales.transactions (
     method_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
     source_account_id uuid,
     import_record_id uuid,
+    corrects_transaction_id uuid,
     CONSTRAINT transactions_amount_check CHECK ((amount >= 0)),
     CONSTRAINT transactions_attempt_no_check CHECK ((attempt_no >= 1)),
     CONSTRAINT transactions_card_fields_check CHECK (((method_family <> 'card'::text) OR (transaction_type <> ALL (ARRAY['sale'::text, 'auth'::text, 'verify'::text])) OR ((card_bin IS NOT NULL) AND (card_last4 IS NOT NULL) AND (card_brand IS NOT NULL)))),
@@ -6606,6 +6607,13 @@ CREATE INDEX transactions_client_id_parent_transaction_id_idx ON sales.transacti
 --
 
 CREATE INDEX transactions_client_id_root_transaction_id_idx ON sales.transactions USING btree (client_id, root_transaction_id);
+
+
+--
+-- Name: transactions_corrects_key; Type: INDEX; Schema: sales; Owner: -
+--
+
+CREATE UNIQUE INDEX transactions_corrects_key ON sales.transactions USING btree (client_id, corrects_transaction_id) WHERE (corrects_transaction_id IS NOT NULL);
 
 
 --
@@ -9480,6 +9488,14 @@ ALTER TABLE ONLY sales.transactions
 
 
 --
+-- Name: transactions transactions_corrects_fkey; Type: FK CONSTRAINT; Schema: sales; Owner: -
+--
+
+ALTER TABLE ONLY sales.transactions
+    ADD CONSTRAINT transactions_corrects_fkey FOREIGN KEY (client_id, corrects_transaction_id) REFERENCES sales.transactions(client_id, id);
+
+
+--
 -- Name: transactions transactions_currency_fkey; Type: FK CONSTRAINT; Schema: sales; Owner: -
 --
 
@@ -10592,4 +10608,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261212090400'),
     ('20261212090500'),
     ('20261212090600'),
-    ('20261213090000');
+    ('20261213090000'),
+    ('20261214090000');

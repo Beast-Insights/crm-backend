@@ -124,6 +124,8 @@ export const TransactionResponse = z.object({
   attempt_no: z.number().int(),
   retry_kind: z.string().nullable(),
   parent_transaction_id: idOut('transaction').nullable(),
+  // set on a correction: NMI's result for a payment we recorded wrongly (that one keeps its status)
+  corrects: idOut('transaction').nullable(),
   decline_code: z.string().nullable(),
   customer_message: z.string().nullable(),
   response_text: z.string().nullable(),
