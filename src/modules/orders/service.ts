@@ -339,6 +339,7 @@ export async function createOrder(
     expMonth: card.exp_month,
     expYear: card.exp_year,
     body,
+    startsSubscription: plan.offerKind !== 'one_time',
   });
   return { httpStatus: outcome === 'unknown' ? 202 : 201, order: await getOrder(db, ctx, orderId) };
 }
@@ -381,6 +382,8 @@ async function chargeWithCascade(
     expMonth: number;
     expYear: number;
     body: CreateOrderBody;
+    // the first charge of a subscription: NMI is told it starts a recurring sequence
+    startsSubscription: boolean;
   },
 ): Promise<'approved' | 'declined' | 'failed' | 'unknown'> {
   const { db, vgs } = deps;
@@ -463,6 +466,7 @@ async function chargeWithCascade(
           initiatedBy: 'customer',
           storedCredential: 'stored',
           initialProviderTxnId: null,
+          ...(input.startsSubscription ? { billingMethod: 'initial_recurring' as const } : {}),
         },
         vgs.outbound,
       );

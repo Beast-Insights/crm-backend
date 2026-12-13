@@ -205,6 +205,13 @@ describe('rebills', () => {
     });
     expect(call?.cvv).toBeUndefined();
     expect(call?.ccnumber).toMatch(/^tok_sandbox_/);
+    // the subscription's first sale (customer-initiated, at checkout) started the sequence
+    const checkout = nmi.calls.find((c) => c.orderid === firstSale.order_id);
+    expect(checkout).toMatchObject({
+      initiated_by: 'customer',
+      stored_credential_indicator: 'stored',
+      billing_method: 'initial_recurring',
+    });
 
     // one order for cycle 1, paid, linked to the first order
     const orders = await cycleOrders(internalId);

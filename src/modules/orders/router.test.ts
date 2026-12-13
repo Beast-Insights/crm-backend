@@ -151,6 +151,8 @@ describe('orders API: the money path', () => {
         security_key: 'test-security-key',
       });
       expect(must(call, 'the NMI call').cvv).toMatch(/^tok_/);
+      // a one-time offer: not the start of a recurring sequence
+      expect(must(call, 'the NMI call').billing_method).toBeUndefined();
       expect(await events(order.id)).toEqual(
         expect.arrayContaining(['order.created', 'transaction.approved', 'order.approved']),
       );
