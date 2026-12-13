@@ -34,6 +34,22 @@ describe('mapNmiResponse', () => {
     });
   });
 
+  it.each([
+    ['201', 'do_not_honor'],
+    ['202', 'insufficient_funds'],
+    ['223', 'expired_card'],
+    ['252', 'lost_or_stolen_card'],
+    ['261', 'stop_recurring'],
+    ['262', 'stop_recurring'],
+    ['264', 'retry_later'],
+    ['260', 'generic_decline'],
+    ['299', 'generic_decline'],
+  ])('maps NMI decline %s to %s', (code, declineCode) => {
+    expect(
+      mapNmiResponse({ response: '2', responsetext: 'DECLINE', response_code: code }),
+    ).toMatchObject({ status: 'declined', failureSource: 'issuer', declineCode });
+  });
+
   it.each(['Duplicate transaction REFID:123', 'Duplicate order REFID:398412834'])(
     'maps a duplicate (%s) to a gateway rule, never a decline',
     (responsetext) => {

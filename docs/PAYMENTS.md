@@ -30,6 +30,48 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 - Only on an `approved` order. A decline fails only the item; the order stays approved. **No cascade.**
 - A paid upsell adds to the order's total. The order's refund/void status is worked out across **all** its sales: `voided` only if every sale was voided, `refunded` only if every sale was taken back in full, else `partially_refunded`.
 
+## Rebills
+
+The worker's `rebills` job (every minute, per client; only when VGS is configured) bills every **active** subscription whose `next_bill_at` has come. Code: `runRebills` in `src/modules/orders/service.ts`; the subscription side in `src/modules/subscriptions/service.ts`.
+
+- **One order per cycle.** A rebill is its own order (`order_type = rebill`, `cycle_no` = which bill it is, `parent_order_id` = the previous cycle's order, `root_order_id` = the first order). The unique key `(subscription_id, cycle_no)` means a cycle can never get a second order.
+- **Cycle number ≠ price step.** `cycle_no` counts bills (0 = the first order, then 1, 2, 3, …). The price comes from the offer's step for that cycle, frozen in `offer_snapshot`: a repeating step bills every cycle after it (`stepForCycle`).
+- **The charge:** the saved card (the alias stored at checkout), **no CVV**, `initiated_by=merchant`, `stored_credential_indicator=used`, `billing_method=recurring`, `initial_transaction_id=<first sale's NMI id>`; `charge_role=rebill`, `cof_type=mit_recurring`, `source=scheduler`. The amount is the subscription's `next_amount`.
+- **The MID:** a stand-in for Beast routing (decided 12 Dec: the CRM owns the schedule, routing picks the MID for every attempt). Today: the subscription's last MID while it's active, else the campaign's first active MID, only on the first sale's NMI account (the `initial_transaction_id` is that account's id). Beast routing replaces `rebillMidInTx` later.
+- **Never twice.** The subscription is locked with `SKIP LOCKED`, so two runs never bill it together; and the unique cycle key stops a second order even without that lock (both tested). A cycle whose order is `pending` (a charge with no answer) is **skipped on every run**: the status checker finds the answer in NMI.
+- **Every result moves the subscription**, by whichever path it comes (the answer, the status checker, a correction from the provider sync), through `markOrderPaid` / `markOrderUnpaid`:
+  - paid: `current_cycle_no` moves to that cycle, `last_mid_id` to its MID, the next bill is **now + the step's `days_to_next`** at the next step's price, or `completed` after the last step. Events `subscription.rebilled` (+ `subscription.completed`).
+  - declined or failed: retried later (below), or the subscription becomes `failed` (`next_bill_at` null). A restart bills the same cycle again as a **new attempt on the same order** (`attempt_no` + 1, `retry_of_transaction_id`), with an `order.reattempted` event.
+  - a decline NMI later corrects to approved makes a `failed` subscription active again.
+- **Before sending:** a saved card that can't be charged (expired, closed, …) fails the order unsent. The blocklist is checked (stage and `applies_to` `rebill`); a block rejects the order and cancels the subscription (`cancelled_by = blocklist`).
+- **Pauses:** a paused subscription whose `resume_at` has come resumes at the start of the run (`subscription.resumed`), and is billed in the same run if due.
+- **To confirm on the NMI sandbox** after merge: that NMI accepts `billing_method=recurring` with the stored-credential fields (set a sandbox subscription's `next_bill_at` to now and let the worker bill it).
+
+## Rebill retries
+
+Decided 12 Dec: **the CRM owns the retry schedule and the card networks' limits; routing only picks the MID** for each attempt. A retry is a new attempt on the **same order**, sent by the rebill engine like any rebill.
+
+- **When a rebill order ends declined or failed** (by any path: the answer, the status checker), `rebillRetryDecisionInTx` decides:
+  1. Nothing was sent (card unusable, no MID): no retry.
+  2. A **never-retry decline** (`ref.decline_codes.is_retryable = false` or `is_hard`): no retry. From NMI's codes: stop recurring (261, 262), lost / stolen / fraudulent / pick up (250–253), expired or invalid card details (220–225, 263), no such account (221, 222), not allowed (204); NMI's duplicate rule.
+  3. **Attempts:** after attempt 1, 2, 3 of a cycle, wait **1, 3, 5 days** (`REBILL_RETRY_DAYS`); attempt 4 is the last. A decline's own minimum wait is kept if longer (264 "retry in a few days": 3 days).
+  4. **Network limits** (`ref.retry_limits`, per card, every sale on it from any order): one more attempt at the retry time must stay within each limit for the card's brand.
+     Otherwise: a `sales.retry_schedules` row (`pending`, `decided_by = policy`), the subscription's `next_bill_at` moves to it (it stays `active`; `retry` shows on the API), event `subscription.retry_scheduled`. No retry: the subscription becomes `failed`, with the reason in the `subscription.failed` event.
+- **When the retry runs**, the network limits are checked again (other charges may have used them up). Reached: nothing is sent, the retry is `skipped` with the reason, the subscription `failed`. Sent: the retry is `done`, with the attempt it made (`result_transaction_id`).
+- **Cancelled** (by a person or the blocklist) or **failed**: every waiting retry is `cancelled`. **Paused**: the retry waits; resuming keeps its date (or now, if it passed). A decline NMI later corrects to approved: its retry is `cancelled` ("paid meanwhile") and the subscription moves on.
+- **The limits** (seeded 13 Dec; sources disagree, so the lower figure is used, and our own 4 attempts per cycle stay well under them):
+
+  | Network    | Per card                | Source                                                 |
+  | ---------- | ----------------------- | ------------------------------------------------------ |
+  | Visa       | 15 declines in 30 days  | Visa's resubmission rules (some sources now say 20)    |
+  | Mastercard | 10 attempts in 24 hours | processor docs (Mastercard's own rulebook not reached) |
+  | Mastercard | 35 attempts in 30 days  | one processor's docs                                   |
+
+  They are rows in `ref.retry_limits`, so a change is a migration, not code. Never-retry declines are refused before any count.
+
+- **NMI's decline codes** (response 2) map to our decline codes in `src/adapters/nmi/map-response.ts` (`NMI_DECLINES`), from NMI's Response Codes page; the same map is data in `ref.decline_code_map`. A code not in the map is `generic_decline` (retried).
+- **Not yet:** Mastercard's merchant advice codes (NMI's API documents none we could find); retry timing suggested by an agent (it would only ever suggest within these limits); Beast routing picking the MID per attempt.
+
 ## Duplicate charges
 
 NMI blocks the same card + amount within 20 minutes. That also blocked **upsells priced like the first charge**, so every NMI merchant has **"Include Order ID when performing Duplicate Transaction check"** on (see the sandbox facts below): NMI then blocks only a resend of the same `orderid`, and our `orderid` is new for every charge. That leaves a **double submit** at checkout (two clicks, a refresh) to us:

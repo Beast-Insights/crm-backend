@@ -2,21 +2,27 @@
 
 Every endpoint that is built today, with its request and response field by field, and real examples from the sandbox. The rules behind them (IDs, money, errors, versioning) are in `API-DESIGN.md`. The machine-readable contract is `openapi/openapi.yaml`, generated from the same schemas (`src/modules/*/schemas.ts`); when they disagree, the code wins and this file is fixed.
 
-| Endpoint                            | What it does                                                 | Scope              |
-| ----------------------------------- | ------------------------------------------------------------ | ------------------ |
-| `POST /v1/orders`                   | Create an order and charge the card                          | `orders:write`     |
-| `GET /v1/orders`                    | Search orders                                                | `orders:read`      |
-| `GET /v1/orders/{id}`               | One order with its items and payments                        | `orders:read`      |
-| `POST /v1/orders/{id}/upsells`      | Add an upsell to a paid order, charged on its saved card     | `orders:write`     |
-| `POST /v1/transactions/{id}/refund` | Refund a sale, in full or in part                            | `refunds:write`    |
-| `POST /v1/transactions/{id}/void`   | Cancel a sale before it settles                              | `refunds:write`    |
-| `GET /v1/customers`                 | Search customers                                             | `customers:read`   |
-| `GET /v1/customers/{id}`            | One customer with addresses and saved cards                  | `customers:read`   |
-| `GET /v1/campaigns`                 | Active campaigns with their offers and prices                | `catalog:read`     |
-| `POST /v1/notes`                    | Add a note to a customer, order, subscription or transaction | `notes:write`      |
-| `GET /v1/notes`                     | The notes on one record                                      | `notes:read`       |
-| `GET /v1/settlement-batches`        | NMI's settlement batches, each checked against our payments  | `settlements:read` |
-| `GET /v1/settlement-batches/{id}`   | One batch with each payment settled in it                    | `settlements:read` |
+| Endpoint                              | What it does                                                 | Scope                 |
+| ------------------------------------- | ------------------------------------------------------------ | --------------------- |
+| `POST /v1/orders`                     | Create an order and charge the card                          | `orders:write`        |
+| `GET /v1/orders`                      | Search orders                                                | `orders:read`         |
+| `GET /v1/orders/{id}`                 | One order with its items and payments                        | `orders:read`         |
+| `POST /v1/orders/{id}/upsells`        | Add an upsell to a paid order, charged on its saved card     | `orders:write`        |
+| `POST /v1/transactions/{id}/refund`   | Refund a sale, in full or in part                            | `refunds:write`       |
+| `POST /v1/transactions/{id}/void`     | Cancel a sale before it settles                              | `refunds:write`       |
+| `GET /v1/customers`                   | Search customers                                             | `customers:read`      |
+| `GET /v1/customers/{id}`              | One customer with addresses and saved cards                  | `customers:read`      |
+| `GET /v1/campaigns`                   | Active campaigns with their offers and prices                | `catalog:read`        |
+| `POST /v1/notes`                      | Add a note to a customer, order, subscription or transaction | `notes:write`         |
+| `GET /v1/notes`                       | The notes on one record                                      | `notes:read`          |
+| `GET /v1/settlement-batches`          | NMI's settlement batches, each checked against our payments  | `settlements:read`    |
+| `GET /v1/settlement-batches/{id}`     | One batch with each payment settled in it                    | `settlements:read`    |
+| `GET /v1/subscriptions`               | Subscriptions, newest first                                  | `subscriptions:read`  |
+| `GET /v1/subscriptions/{id}`          | One subscription with its billing plan                       | `subscriptions:read`  |
+| `POST /v1/subscriptions/{id}/cancel`  | Cancel: no more rebills                                      | `subscriptions:write` |
+| `POST /v1/subscriptions/{id}/pause`   | Pause until resumed (by a call, or at `resume_at`)           | `subscriptions:write` |
+| `POST /v1/subscriptions/{id}/resume`  | Resume a paused subscription                                 | `subscriptions:write` |
+| `POST /v1/subscriptions/{id}/restart` | Restart a cancelled or failed subscription                   | `subscriptions:write` |
 
 ---
 
@@ -639,6 +645,92 @@ A batch is the group of payments NMI settled together (at the processor's daily 
 
 ---
 
+## 6b. Subscriptions
+
+A subscription starts when the first order of a recurring offer is paid (at checkout, or later when NMI turns out to have approved it). That order is cycle 0. The next bill is the paid time plus cycle 0's days, at the next cycle's price times the quantity. The offer's cycles are frozen into the subscription (`billing_plan`), so later price changes don't affect existing subscribers. A one-time offer, or an offer with no cycle after the first, starts nothing.
+
+**Rebills.** When `next_bill_at` comes, the CRM bills the subscription on its saved card: a new order (`order_type` `rebill`) for that cycle, found with `GET /v1/orders?customer_id=…`. Paid: the subscription moves to that cycle and the next bill is scheduled (or it becomes `completed` after the last). Declined: it is tried again on the same order after 1, 3 and 5 days (4 attempts in all), while the decline allows it and the card networks' limits are kept; `retry` shows the attempt waiting and `next_bill_at` its time. Then, or after a decline that is never retried (e.g. `stop_recurring`, `lost_or_stolen_card`, `expired_card`), it becomes `failed`; restarting it bills the same cycle again.
+
+### `GET /v1/subscriptions`: the subscriptions, newest first
+
+| Query         | Type       | Rules                                                  |
+| ------------- | ---------- | ------------------------------------------------------ |
+| `customer_id` | id `cus_…` |                                                        |
+| `status`      | string     | `active`, `paused`, `cancelled`, `failed`, `completed` |
+| `limit`       | integer    | 1–200, default 50                                      |
+
+**Response** `200`: a list of [Subscriptions](#subscription).
+
+### `GET /v1/subscriptions/{id}`: one subscription
+
+**Response** `200`: the [Subscription](#subscription). `404 SUBSCRIPTION_NOT_FOUND` if there is none, or it is another client's.
+
+```json
+{
+  "object": "subscription",
+  "id": "sub_01a2659f3c2b7d10a1b2c3d4e5f60718",
+  "status": "active",
+  "customer_id": "cus_01a2659f3a1e7c20b9a8c7d6e5f40312",
+  "campaign_id": "cmp_01a25a53000070008000000000000300",
+  "offer_id": "off_01a25a53000070008000000000000230",
+  "origin_order_id": "ord_01a2659f3b0d7e30a7b6c5d4e3f20101",
+  "payment_method_id": "pm_01a2659f3a9f7a40b5c4d3e2f1a01234",
+  "quantity": 1,
+  "current_cycle_no": 0,
+  "next_bill_at": "2026-12-26T10:15:00.000Z",
+  "next_amount": "49.99",
+  "currency": "USD",
+  "last_mid_id": "mid_01a25a53000070008000000000000401",
+  "billing_plan": [
+    {
+      "cycle_no": 0,
+      "price_amount": "4.95",
+      "days_to_next": 14,
+      "is_repeating": false,
+      "is_trial": true
+    },
+    {
+      "cycle_no": 1,
+      "price_amount": "49.99",
+      "days_to_next": 30,
+      "is_repeating": true,
+      "is_trial": false
+    }
+  ],
+  "paused_at": null,
+  "cancelled_at": null,
+  "created_at": "2026-12-12T10:15:00.000Z"
+}
+```
+
+### Changing a subscription
+
+Each change answers `200` with the subscription as it is afterwards. A change that doesn't fit the status is `409 SUBSCRIPTION_STATE_CONFLICT`, with `details.status`. Two changes at the same moment are done one after the other; the second sees what the first did.
+
+| From                         | Call      | To          |
+| ---------------------------- | --------- | ----------- |
+| `active`                     | `pause`   | `paused`    |
+| `paused`                     | `resume`  | `active`    |
+| `active`, `paused`, `failed` | `cancel`  | `cancelled` |
+| `cancelled`, `failed`        | `restart` | `active`    |
+
+`completed` is final. Reasons are the codes in §8 "Reasons" (category `cancel`, `pause`, `restart`); an unknown one is `400 REASON_CODE_NOT_FOUND`. Dates are ISO times from now to a year ahead.
+
+**`POST /v1/subscriptions/{id}/cancel`**: `reason_code` (required), `cancelled_by` (`customer`, the default, or `agent`). Nothing more is billed: `next_bill_at` and `next_amount` become null.
+
+**`POST /v1/subscriptions/{id}/pause`**: `reason_code` (required), `resume_at` (optional: when it resumes by itself; without it, paused until someone resumes it). The bill date is kept.
+
+**`POST /v1/subscriptions/{id}/resume`**: `next_bill_at` (optional). The default is the bill date it had, or now if that passed while it was paused (the next rebill run then bills it).
+
+**`POST /v1/subscriptions/{id}/restart`**: `reason_code` and `next_bill_at`, both required (restarting moves money, so the caller picks the date). It bills the cycle that would have come next, at the price frozen at purchase. A subscription with no cycle left to bill can't restart (`409`).
+
+```json
+POST /v1/subscriptions/sub_01a2659f3c2b7d10a1b2c3d4e5f60718/pause
+{ "reason_code": "too_much_product", "resume_at": "2027-01-15T00:00:00Z" }
+```
+
+---
+
 ## 7. Objects
 
 ### Order
@@ -794,6 +886,28 @@ A saved card. Never the full number.
 | `checked_at`     | time or null         | When it was last checked                                                                                                                                      |
 | `items`          | array                | Only on `GET /v1/settlement-batches/{id}`: `provider_txn_id`, `type` (`sale`, `refund`), `amount`, `settled_at`, `transaction_id`, `order_id`, `match_status` |
 
+### Subscription
+
+| Field                                                | Type                         | Meaning                                                                                                                     |
+| ---------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `object`                                             | `"subscription"`             |                                                                                                                             |
+| `id`                                                 | id `sub_…`                   |                                                                                                                             |
+| `status`                                             | string                       | `active`, `paused`, `cancelled`, `failed` (a rebill declined and won't be retried), `completed` (last cycle billed)         |
+| `customer_id`, `campaign_id`, `offer_id`             | ids                          |                                                                                                                             |
+| `origin_order_id`                                    | id `ord_…`                   | The first order (cycle 0)                                                                                                   |
+| `payment_method_id`                                  | id `pm_…`                    | The card rebills charge                                                                                                     |
+| `quantity`                                           | integer                      |                                                                                                                             |
+| `current_cycle_no`                                   | integer                      | The last cycle billed: 0 = the first order, then 1, 2, 3, … one order each                                                  |
+| `next_bill_at`                                       | time or null                 | When the next rebill is due; null when not active                                                                           |
+| `next_amount`                                        | money or null                | What it will charge                                                                                                         |
+| `currency`                                           | string                       |                                                                                                                             |
+| `last_mid_id`                                        | id `mid_…` or null           | The MID of the last approved charge                                                                                         |
+| `billing_plan`                                       | array                        | The offer's cycles frozen at purchase: `cycle_no`, `price_amount`, `days_to_next` (null = last), `is_repeating`, `is_trial` |
+| `retry`                                              | object or null               | A declined rebill waiting to be tried again: `attempt_no` and `run_at` (= `next_bill_at`)                                   |
+| `paused_at`, `resume_at`, `pause_reason_code`        | time, time, string or null   | When it was paused, when it resumes by itself, and why                                                                      |
+| `cancelled_at`, `cancelled_by`, `cancel_reason_code` | time, string, string or null | When, by whom (`customer`, `agent`, `blocklist`, …) and why it was cancelled                                                |
+| `created_at`                                         | time                         |                                                                                                                             |
+
 ---
 
 ## 8. Values
@@ -825,12 +939,25 @@ A saved card. Never the full number.
 
 ### Decline codes
 
-| Code                    | Meaning                                                            | `customer_message`                                                 |
-| ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `generic_decline`       | The bank declined                                                  | Your bank declined the payment. Try another card.                  |
-| `duplicate_transaction` | Same card and amount a few minutes ago: blocked                    | This payment looks like a duplicate of one made a few minutes ago. |
-| `invalid_card_data`     | Number, expiry or security code not valid (`needs_new_card`)       | Check the card details and try again.                              |
-| `provider_error`        | The payment company had a problem, or the payment never reached it | The payment could not be processed. Try again in a few minutes.    |
+| Code                      | Meaning                                                            | `customer_message`                                                 |
+| ------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `generic_decline`         | The bank declined                                                  | Your bank declined the payment. Try another card.                  |
+| `duplicate_transaction`   | Same card and amount a few minutes ago: blocked                    | This payment looks like a duplicate of one made a few minutes ago. |
+| `invalid_card_data`       | Number, expiry or security code not valid (`needs_new_card`)       | Check the card details and try again.                              |
+| `provider_error`          | The payment company had a problem, or the payment never reached it | The payment could not be processed. Try again in a few minutes.    |
+| `do_not_honor`            | The bank declined without a reason                                 | Your bank declined the payment. Try another card.                  |
+| `insufficient_funds`      | Not enough funds or credit                                         | Your card has insufficient funds. Try another card.                |
+| `over_limit`              | Over the card's limit                                              | Your card is over its limit. Try another card.                     |
+| `retry_later`             | The bank asked to retry in a few days                              | Your bank declined the payment. Try again in a few days.           |
+| `call_issuer`             | The bank asked the cardholder to call it                           | Your bank declined the payment. Please call your bank.             |
+| `transaction_not_allowed` | This card can't be used for this payment                           | This card can't be used for this payment. Try another card.        |
+| `invalid_account`         | No such card or issuer (`needs_new_card`)                          | This card number isn't valid. Try another card.                    |
+| `expired_card`            | The card has expired (`needs_new_card`)                            | Your card has expired. Try another card.                           |
+| `update_card_data`        | The bank has newer card details (`needs_new_card`)                 | Your card details have changed. Enter them again.                  |
+| `lost_or_stolen_card`     | Pick up, lost, stolen or fraudulent card                           | Your bank declined the payment. Try another card.                  |
+| `stop_recurring`          | The cardholder stopped recurring payments on this card             | Your bank declined this recurring payment.                         |
+
+New codes may be added; treat an unknown one like `generic_decline`. `needs_new_card` on an order is true when its last decline needs new card details.
 
 ### Reasons
 
@@ -843,6 +970,15 @@ A saved card. Never the full number.
 | `duplicate_charge`         | Duplicate charge                      |                      |                                     |
 | `chargeback_prevention`    | Avoid a chargeback                    |                      |                                     |
 | `other`                    | Other                                 |                      |                                     |
+
+| Cancel (`reason_code`)      | Meaning                            | Pause (`reason_code`) | Meaning                 | Restart (`reason_code`) | Meaning                   |
+| --------------------------- | ---------------------------------- | --------------------- | ----------------------- | ----------------------- | ------------------------- |
+| `customer_request`          | Customer asked to cancel           | `customer_request`    | Customer asked to pause | `customer_request`      | Customer asked to restart |
+| `too_expensive`             | Too expensive                      | `too_much_product`    | Has too much product    | `other`                 | Other                     |
+| `not_satisfied`             | Not satisfied with the product     | `other`               | Other                   |                         |                           |
+| `did_not_know_subscription` | Did not know it was a subscription |                       |                         |                         |                           |
+| `chargeback_or_alert`       | Chargeback or alert received       |                       |                         |                         |                           |
+| `other`                     | Other                              |                       |                         |                         |                           |
 
 ---
 
@@ -862,6 +998,7 @@ A saved card. Never the full number.
 | `FORBIDDEN`                                                                                                                              | 403      | The key lacks the scope                                                                                                                          | Ask for the scope                            |
 | `ROUTE_NOT_FOUND`                                                                                                                        | 404      | No such endpoint                                                                                                                                 |                                              |
 | `CAMPAIGN_NOT_FOUND`, `ORDER_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `CUSTOMER_NOT_FOUND`, `SUBSCRIPTION_NOT_FOUND`, `NOT_FOUND`            | 404      | No such record, or it belongs to another client                                                                                                  |                                              |
+| `SUBSCRIPTION_STATE_CONFLICT`                                                                                                            | 409      | The change doesn't fit the subscription's status (`details.status`), or nothing is left to bill                                                  | Read the subscription again                  |
 | `DUPLICATE_ORDER`                                                                                                                        | 409      | The same customer, campaign and amount was ordered within the campaign's window (default 20 minutes) and is pending or paid. Nothing was charged | Show the earlier order (`details.order_id`)  |
 | `IDEMPOTENCY_CONFLICT`                                                                                                                   | 409      | The same key was used with a different body                                                                                                      | Use a new key for a new action               |
 | `IDEMPOTENCY_IN_PROGRESS`                                                                                                                | 409      | The first call with this key is still running                                                                                                    | Wait, then repeat with the same key          |
@@ -879,4 +1016,4 @@ A saved card. Never the full number.
 
 ## 10. Coming later (no breaking change)
 
-Paging (`has_more`, `next_cursor`); `metadata` on orders; subscriptions; webhooks (`order.approved`, `refund.approved`, …); affiliate endpoints. New fields and values are added without a new version: see `API-DESIGN.md` §6.
+Paging (`has_more`, `next_cursor`); `metadata` on orders; changing a subscription's bill date; updating a subscription's card; webhooks (`order.approved`, `refund.approved`, …); affiliate endpoints. New fields and values are added without a new version: see `API-DESIGN.md` §6.

@@ -116,3 +116,27 @@ export async function findMid(tx: Tx, midId: string) {
     .where('m.id', '=', midId)
     .executeTakeFirst();
 }
+
+// Every billing cycle of an offer, first (0) to last
+export async function findOfferCycles(tx: Tx, offerId: string) {
+  return tx
+    .selectFrom('catalog.offer_cycles as c')
+    .innerJoin('catalog.offers as o', (j) =>
+      j.onRef('o.client_id', '=', 'c.client_id').onRef('o.id', '=', 'c.offer_id'),
+    )
+    .select([
+      'o.offer_kind',
+      'c.id',
+      'c.cycle_no',
+      'c.product_id',
+      'c.price_amount',
+      'c.currency',
+      'c.days_to_next',
+      'c.is_repeating',
+      'c.is_trial',
+      'c.is_shippable',
+    ])
+    .where('c.offer_id', '=', offerId)
+    .orderBy('c.cycle_no')
+    .execute();
+}

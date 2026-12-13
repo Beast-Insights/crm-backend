@@ -6,6 +6,7 @@ import { customersRouter } from '../modules/customers/router.js';
 import { notesRouter } from '../modules/notes/router.js';
 import { ordersRouter } from '../modules/orders/router.js';
 import { settlementsRouter, webhooksRouter } from '../modules/provider-sync/router.js';
+import { subscriptionsRouter } from '../modules/subscriptions/router.js';
 import type { Db } from '../platform/db.js';
 import { AppError } from '../platform/errors.js';
 import type { Logger } from '../platform/logger.js';
@@ -55,6 +56,7 @@ export function createApp({ db, logger, vgs }: AppDeps): Express {
   app.use(catalogRouter(db));
   app.use(customersRouter(db));
   app.use(settlementsRouter(db));
+  app.use(subscriptionsRouter(db));
   app.use(ordersRouter({ db, vgs: vgs ?? VGS_MISSING }));
 
   app.use(notFoundRoute);
