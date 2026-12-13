@@ -373,40 +373,40 @@ These are enforced by the database itself, and `test/platform/schema-rules.test.
 
 ## 7. Terms
 
-| Term                                 | Meaning                                                                                              |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| **Client**                           | A company using the CRM (our customer). Its own buyers are **customers**                             |
-| **Campaign**                         | A sales bucket: currency, MIDs and offers                                                            |
-| **Site**                             | A storefront (domain, brand, support details). Many sites can share one campaign                     |
-| **Offer**                            | A product plus how it bills                                                                          |
-| **Billing step**                     | One step of an offer's billing plan                                                                  |
-| **Main offer / Upsell**              | The first product bought / an extra product offered right after                                      |
-| **Straight sale / Trial / Rebill**   | A one-time purchase / a low first price then a subscription / a later subscription charge            |
-| **Lead** (prospect)                  | Someone who started checkout but hasn't paid                                                         |
-| **Affiliate / Sub-id / Click id**    | A traffic source / its sub-source / the id of the click that brought the customer                    |
-| **CPA**                              | What an affiliate is paid per sale                                                                   |
-| **Postback**                         | A call we make to an affiliate network to report a sale, refund or chargeback                        |
-| **Blocklist**                        | Emails, cards, IPs, … we refuse                                                                      |
-| **Payment account**                  | An account with a payment company (one NMI login)                                                    |
-| **MID**                              | A merchant account at the bank that payments are processed on                                        |
-| **Processor / Acquirer**             | The companies that move the money from the card network to the merchant's bank                       |
-| **Funding terms / Reserve**          | When a MID's money arrives / money the processor holds back for a while against chargebacks          |
-| **Gateway**                          | The service that sends the payment to the bank (NMI)                                                 |
-| **Card vault / Token**               | The certified store that keeps real card numbers (VGS) / its stand-in (`tok_…`)                      |
-| **BIN / Fingerprint**                | The first 6–8 digits of a card / a code that's the same for the same card, without revealing it      |
-| **Descriptor**                       | The name on the customer's card statement                                                            |
-| **Cascade**                          | After a decline, one automatic try on another MID. The customer is charged at most once              |
-| **Checking with bank** (unknown)     | Sent, no answer yet. Never sent again; checked automatically                                         |
-| **Void / Refund / Settlement**       | Cancel before the money moves / return it after / when the money actually moves                      |
-| **Settlement batch**                 | A group of payments the gateway settled together                                                     |
-| **Card on file / Consent** (mandate) | A saved card the customer agreed can be charged again / the record of that agreement                 |
-| **CIT / MIT**                        | A payment the **c**ustomer started (checkout) / the **m**erchant started (rebill)                    |
-| **Chargeback / ARN**                 | The customer's bank takes the money back / the reference number the networks use to find the payment |
-| **Alert** (Ethoca, CDRN, RDR)        | An early warning before a chargeback, so you can refund first. RDR refunds automatically             |
-| **AVS / CVV check**                  | The bank's address and security-code checks                                                          |
-| **Idempotency key**                  | A one-time code on each request so a repeat never charges twice                                      |
-| **Event / Webhook**                  | A recorded change / our call to your system when one happens                                         |
-| **Workflow**                         | A background job (rebill, retry, reminder), with each step recorded                                  |
-| **Import / Outside id**              | Data read from another CRM / that CRM's id for a record, linked to ours                              |
-| **Signal**                           | A named data point about a customer or order (funnel time, fraud score), for Beast AI                |
-| **Sandbox**                          | A full test copy with test cards and no real money                                                   |
+| Term                                 | Meaning                                                                                                          |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| **Client**                           | A company using the CRM (our customer). Its own buyers are **customers**                                         |
+| **Campaign**                         | A sales bucket: currency, MIDs and offers                                                                        |
+| **Site**                             | A storefront (domain, brand, support details). Many sites can share one campaign                                 |
+| **Offer**                            | A product plus how it bills                                                                                      |
+| **Billing step**                     | One step of an offer's billing plan                                                                              |
+| **Main offer / Upsell**              | The first product bought / an extra product offered right after                                                  |
+| **Straight sale / Trial / Rebill**   | A one-time purchase / a low first price then a subscription / a later subscription charge                        |
+| **Lead** (prospect)                  | Someone who started checkout but hasn't paid                                                                     |
+| **Affiliate / Sub-id / Click id**    | A traffic source / its sub-source / the id of the click that brought the customer                                |
+| **CPA**                              | What an affiliate is paid per sale                                                                               |
+| **Postback**                         | A call we make to an affiliate network to report a sale, refund or chargeback                                    |
+| **Blocklist**                        | Emails, cards, IPs, … we refuse                                                                                  |
+| **Payment account**                  | An account with a payment company (one NMI login)                                                                |
+| **MID**                              | A merchant account at the bank that payments are processed on                                                    |
+| **Processor / Acquirer**             | The companies that move the money from the card network to the merchant's bank                                   |
+| **Funding terms / Reserve**          | When a MID's money arrives / money the processor holds back for a while against chargebacks                      |
+| **Gateway**                          | The service that sends the payment to the bank (NMI)                                                             |
+| **Card vault / Token**               | The certified store that keeps real card numbers (VGS) / its stand-in (`tok_…`)                                  |
+| **BIN / Fingerprint**                | The first 6–8 digits of a card / a code that's the same for the same card, without revealing it                  |
+| **Descriptor**                       | The name on the customer's card statement                                                                        |
+| **Cascade**                          | After a decline the bank allows retrying, one automatic try on another MID. The customer is charged at most once |
+| **Checking with bank** (unknown)     | Sent, no answer yet. Never sent again; checked automatically                                                     |
+| **Void / Refund / Settlement**       | Cancel before the money moves / return it after / when the money actually moves                                  |
+| **Settlement batch**                 | A group of payments the gateway settled together                                                                 |
+| **Card on file / Consent** (mandate) | A saved card the customer agreed can be charged again / the record of that agreement                             |
+| **CIT / MIT**                        | A payment the **c**ustomer started (checkout) / the **m**erchant started (rebill)                                |
+| **Chargeback / ARN**                 | The customer's bank takes the money back / the reference number the networks use to find the payment             |
+| **Alert** (Ethoca, CDRN, RDR)        | An early warning before a chargeback, so you can refund first. RDR refunds automatically                         |
+| **AVS / CVV check**                  | The bank's address and security-code checks                                                                      |
+| **Idempotency key**                  | A one-time code on each request so a repeat never charges twice                                                  |
+| **Event / Webhook**                  | A recorded change / our call to your system when one happens                                                     |
+| **Workflow**                         | A background job (rebill, retry, reminder), with each step recorded                                              |
+| **Import / Outside id**              | Data read from another CRM / that CRM's id for a record, linked to ours                                          |
+| **Signal**                           | A named data point about a customer or order (funnel time, fraud score), for Beast AI                            |
+| **Sandbox**                          | A full test copy with test cards and no real money                                                               |
