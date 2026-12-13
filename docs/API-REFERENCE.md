@@ -91,7 +91,7 @@ Branch on `code`, never on `message`. A **decline is not an error**: the call su
 
 ### `POST /v1/orders`: create an order and charge the card
 
-Send it to the **card host**. One call does everything: finds or creates the customer (by email), saves the card, creates the order and charges it. If the bank declines, we may retry once on another payment account, automatically.
+Send it to the **card host**. One call does everything: finds or creates the customer (by email), saves the card, creates the order and charges it. If the bank declines, we may retry once on another payment account, automatically, unless the decline says never to retry (e.g. `lost_or_stolen_card`, `stop_recurring`, `expired_card`).
 
 **Request body**
 

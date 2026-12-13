@@ -107,7 +107,8 @@ import type {
 // - every charge row and the idempotency checkpoint commit BEFORE the charge is sent
 // - a call with no answer leaves the charge `unknown` and is never sent again
 // - our transaction id is NMI's orderid (sales, refunds, voids)
-// - a decline cascades to the next MID once, WITHOUT the CVV (until the QSA confirms)
+// - a decline cascades to the next MID once, WITHOUT the CVV (until the QSA confirms), only
+//   if the bank allows a retry (ref.decline_codes) and the card networks' limits are kept
 // - NMI rules (duplicate, bad data) and provider errors never cascade
 
 export type PaymentsDeps = { db: Db; vgs: Vgs; env?: NodeJS.ProcessEnv };
@@ -486,7 +487,7 @@ async function chargeWithCascade(
 
     // 3b. record the answer
     last = result.status;
-    await withClient(db, ctx.clientId, async (tx) => {
+    const stop = await withClient(db, ctx.clientId, async (tx) => {
       await resolveTransaction(tx, transactionId, resultColumns(result));
       await writeEvent(tx, ctx, {
         eventType: `transaction.${result.status}`,
@@ -499,12 +500,19 @@ async function chargeWithCascade(
       if (result.status === 'approved') {
         await markOrderPaid(tx, ctx, input.orderId, input.customerId, input.card.paymentMethodId);
       }
+      return result.status === 'declined' && attemptNo < MAX_ATTEMPTS
+        ? cascadeRefusalInTx(tx, result.declineCode, input.card)
+        : null;
     });
     ctx.log.info(
       { orderId: input.orderId, transactionId, attemptNo, status: result.status },
       'charge answered',
     );
     if (result.status !== 'declined') {
+      break;
+    }
+    if (stop) {
+      ctx.log.info({ orderId: input.orderId, transactionId, reason: stop }, 'decline not cascaded');
       break;
     }
     previousId = transactionId;
@@ -517,6 +525,26 @@ async function chargeWithCascade(
     );
   }
   return last;
+}
+
+// Why a declined checkout must not be tried on the next MID, or null if it may: the bank said
+// never (a hard decline: stolen card, expired card, stop recurring, …), or one more attempt
+// on this card would break a card network's limit. A new MID is still the same card to Visa
+// and Mastercard.
+async function cascadeRefusalInTx(
+  tx: Tx,
+  declineCode: string | null,
+  card: CardOnCustomer,
+): Promise<string | null> {
+  const rule = declineCode ? await findDeclineRule(tx, declineCode) : undefined;
+  if (rule && (!rule.is_retryable || rule.is_hard)) {
+    return `never retried: ${declineCode ?? ''}`;
+  }
+  return networkLimitReachedInTx(tx, {
+    paymentMethodId: card.paymentMethodId,
+    brand: card.brand,
+    at: await secondsFromNow(tx, 0),
+  });
 }
 
 async function markOrderPaid(

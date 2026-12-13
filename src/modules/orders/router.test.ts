@@ -179,6 +179,63 @@ describe('orders API: the money path', () => {
       expect(new Set(nmi.calls.map((c) => c.orderid)).size).toBe(2);
     });
 
+    it.each([
+      ['252', 'lost_or_stolen_card'],
+      ['261', 'stop_recurring'],
+      ['223', 'expired_card'],
+      ['225', 'invalid_card_data'],
+      ['204', 'transaction_not_allowed'],
+    ])(
+      'never cascades a decline the bank says not to retry (%s, %s)',
+      async (code, declineCode) => {
+        nmi.answer = (call) =>
+          `response=2&responsetext=DECLINE&response_code=${code}&transactionid=91&orderid=${call.orderid ?? ''}`;
+        const order = (await placeOrder(orderBody())).body as Order;
+        expect(order.status).toBe('declined');
+        expect(order.transactions).toEqual([
+          expect.objectContaining({ attempt_no: 1, status: 'declined', decline_code: declineCode }),
+        ]);
+        expect(nmi.calls).toHaveLength(1);
+      },
+    );
+
+    it('still cascades a decline that may be retried (insufficient funds)', async () => {
+      nmi.answer = (call) =>
+        `response=2&responsetext=DECLINE&response_code=202&transactionid=9${String(nmi.calls.length)}&orderid=${call.orderid ?? ''}`;
+      const order = (await placeOrder(orderBody())).body as Order;
+      expect(order.transactions.map((t) => [t.attempt_no, t.decline_code])).toEqual([
+        [1, 'insufficient_funds'],
+        [2, 'insufficient_funds'],
+      ]);
+      expect(nmi.calls.map((c) => c.processor_id)).toEqual(['ccprocessora', 'ccprocessorb']);
+    });
+
+    it('never cascades past a card network limit', async () => {
+      // a strict test limit on Visa (the test card's brand): one attempt per card
+      const limitId = uuidv7();
+      await admin
+        .insertInto('ref.retry_limits')
+        .values({
+          id: limitId,
+          network: 'visa',
+          scope: 'card',
+          window: '24 hours',
+          max_count: 1,
+          counts: 'attempts',
+          effective_on: new Date(Date.now() - 86_400_000),
+        })
+        .execute();
+      try {
+        nmi.answer = (call) =>
+          `response=2&responsetext=DECLINE&response_code=200&transactionid=91&orderid=${call.orderid ?? ''}`;
+        const order = (await placeOrder(orderBody())).body as Order;
+        expect(order.transactions).toHaveLength(1);
+        expect(nmi.calls).toHaveLength(1);
+      } finally {
+        await admin.deleteFrom('ref.retry_limits').where('id', '=', limitId).execute();
+      }
+    });
+
     it('never cascades an NMI duplicate rejection, and records it as a gateway rule', async () => {
       nmi.answer = () =>
         'response=3&responsetext=Duplicate transaction REFID:123&response_code=300';

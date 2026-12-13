@@ -18,9 +18,10 @@ Our API and database only ever see aliases. Every card-taking endpoint **rejects
 2. **Our transaction id is NMI's `orderid`**, for sales **and** refunds and voids. Without its own `orderid`, a refund is filed under the sale's id.
 3. **The CVV is never stored.** `tok_cvv` lives only in memory for the checkout request. VGS drops it after about 1 hour. After that, leave `cvv` out; never send an expired alias.
 4. **Retries on another MID send no CVV** until our PCI assessor (QSA) confirms reuse is allowed.
-5. **Rebills and other merchant-initiated charges** send `initiated_by=merchant`, `stored_credential_indicator=used` and `initial_transaction_id=<first sale's NMI id>`, and no CVV. NMI returns no network transaction id, so the anchor is NMI's id per NMI account.
-6. **Refund cap:** lock the sale row and check that refunded so far + this refund ≤ the sale amount. A refund or void whose result is `unknown` still counts.
-7. **An answer we can't read is no answer.** If NMI's reply has no `response` of 1, 2 or 3, the payment is `unknown` (202), never `failed`: a void we once misread as failed had in fact gone through.
+5. **A decline the bank says never to retry is never retried**, on any MID: checkout's cascade and rebill retries alike (`ref.decline_codes`: `is_retryable = false` or `is_hard`; e.g. stolen, expired, stop recurring). Every retry also keeps the card networks' limits (`ref.retry_limits`): another MID is still the same card to Visa and Mastercard.
+6. **Rebills and other merchant-initiated charges** send `initiated_by=merchant`, `stored_credential_indicator=used` and `initial_transaction_id=<first sale's NMI id>`, and no CVV. NMI returns no network transaction id, so the anchor is NMI's id per NMI account.
+7. **Refund cap:** lock the sale row and check that refunded so far + this refund ≤ the sale amount. A refund or void whose result is `unknown` still counts.
+8. **An answer we can't read is no answer.** If NMI's reply has no `response` of 1, 2 or 3, the payment is `unknown` (202), never `failed`: a void we once misread as failed had in fact gone through.
 
 ## Upsells
 
