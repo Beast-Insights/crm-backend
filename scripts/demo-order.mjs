@@ -5,6 +5,7 @@
 //   npm run demo:order -- --decline    declined sale ($0.50, "Decline test": NMI declines under $1)
 //   add --card mastercard|discover for another of NMI's test cards (default visa).
 //   add --quantity 2 (or 3, …) for another amount: NMI blocks the same card + amount for 20 minutes.
+//   npm run demo:order -- --subscription   $1.00 subscription ("Subscription test", rebills every 30 days)
 //   add --upsell to then add the $19.99 upsell on the saved card: sent straight to the API
 //   (SANDBOX_API_URL, default http://localhost:4100), with no card details.
 // Needs in .env: VGS_VAULT_ID, SANDBOX_DEMO_API_KEY. The VGS routes: docs/VGS.md.
@@ -40,15 +41,21 @@ if (!testCard) {
   process.exit(1);
 }
 // fixed demo catalog ids from scripts/seed.mjs
-const order = decline
+const subscription = process.argv.includes('--subscription');
+const order = subscription
   ? {
-      campaign: 'cmp_01a25a53000070008000000000000310',
-      offer: 'off_01a25a53000070008000000000000211',
+      campaign: 'cmp_01a25a53000070008000000000000320',
+      offer: 'off_01a25a53000070008000000000000231',
     }
-  : {
-      campaign: 'cmp_01a25a53000070008000000000000300',
-      offer: 'off_01a25a53000070008000000000000201',
-    };
+  : decline
+    ? {
+        campaign: 'cmp_01a25a53000070008000000000000310',
+        offer: 'off_01a25a53000070008000000000000211',
+      }
+    : {
+        campaign: 'cmp_01a25a53000070008000000000000300',
+        offer: 'off_01a25a53000070008000000000000201',
+      };
 
 const body = {
   campaign_id: order.campaign,

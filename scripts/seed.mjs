@@ -51,6 +51,11 @@ const DEMO = {
   declineCampaign: id(0x310),
   declineCampaignOffer: id(0x311),
   upsellCampaignOffer: id(0x302),
+  subscriptionOffer: id(0x231),
+  subscriptionCycle0: id(0x232),
+  subscriptionCycle1: id(0x233),
+  subscriptionCampaign: id(0x320),
+  subscriptionCampaignOffer: id(0x321),
 };
 
 // The demo catalog and the NMI sandbox account with its two test processors.
@@ -148,6 +153,45 @@ async function seedCatalog(db) {
   }
 }
 
+// A subscription to try rebills on: $1.00 now, then $1.00 every 30 days (NMI's sandbox
+// declines under $1.00). Same product and MIDs as the Demo store.
+async function seedSubscription(db) {
+  const c = DEMO_CLIENT_ID;
+  const insert = (sql, values) => db.query(`${sql} ON CONFLICT DO NOTHING`, values);
+  await insert(
+    `INSERT INTO catalog.offers (client_id, id, name, offer_kind)
+     VALUES ($1, $2, 'Glow Serum club, $1.00 every 30 days', 'recurring')`,
+    [c, DEMO.subscriptionOffer],
+  );
+  for (const [cycle, no, repeating] of [
+    [DEMO.subscriptionCycle0, 0, false],
+    [DEMO.subscriptionCycle1, 1, true],
+  ]) {
+    await insert(
+      `INSERT INTO catalog.offer_cycles
+         (client_id, id, offer_id, cycle_no, product_id, price_amount, currency, days_to_next, is_repeating)
+       VALUES ($1, $2, $3, $4, $5, 100, 'USD', 30, $6)`,
+      [c, cycle, DEMO.subscriptionOffer, no, DEMO.product, repeating],
+    );
+  }
+  await insert(
+    `INSERT INTO catalog.campaigns (client_id, id, campaign_no, name, currency)
+     VALUES ($1, $2, 3, 'Subscription test', 'USD')`,
+    [c, DEMO.subscriptionCampaign],
+  );
+  await insert(
+    `INSERT INTO catalog.campaign_offers (client_id, id, campaign_id, offer_id, role, position)
+     VALUES ($1, $2, $3, $4, 'main', 0)`,
+    [c, DEMO.subscriptionCampaignOffer, DEMO.subscriptionCampaign, DEMO.subscriptionOffer],
+  );
+  for (const [i, mid] of [DEMO.midA, DEMO.midB].entries()) {
+    await insert(
+      `INSERT INTO catalog.campaign_mids (client_id, id, campaign_id, mid_id) VALUES ($1, $2, $3, $4)`,
+      [c, id(0x320 * 16 + i + 1), DEMO.subscriptionCampaign, mid],
+    );
+  }
+}
+
 // The Demo store's upsell, offered after the first purchase (POST /v1/orders/{id}/upsells)
 async function seedUpsell(db) {
   await db.query(
@@ -168,6 +212,7 @@ try {
   );
   await seedCatalog(client);
   await seedUpsell(client);
+  await seedSubscription(client);
   // NMI webhooks: a random token in the URL, and the signing key's env var (never the key)
   await client.query(
     `UPDATE merchant.provider_accounts
@@ -210,7 +255,8 @@ try {
   console.log(
     `campaigns: "Demo store" cmp_${DEMO.campaign.replace(/-/g, '')} (offer off_${DEMO.offer.replace(/-/g, '')}, $49.99; ` +
       `upsell off_${DEMO.upsellOffer.replace(/-/g, '')}, $19.99), ` +
-      `"Decline test" cmp_${DEMO.declineCampaign.replace(/-/g, '')} (offer off_${DEMO.declineOffer.replace(/-/g, '')}, $0.50)`,
+      `"Decline test" cmp_${DEMO.declineCampaign.replace(/-/g, '')} (offer off_${DEMO.declineOffer.replace(/-/g, '')}, $0.50), ` +
+      `"Subscription test" cmp_${DEMO.subscriptionCampaign.replace(/-/g, '')} (offer off_${DEMO.subscriptionOffer.replace(/-/g, '')}, $1.00 every 30 days)`,
   );
   console.log(
     `NMI webhook URL (on the API host): /v1/webhooks/nmi/${DEMO_CLIENT_ID}/${hook[0]?.webhook_token ?? '?'}` +
