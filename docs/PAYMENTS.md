@@ -46,7 +46,8 @@ The worker's `rebills` job (every minute, per client; only when VGS is configure
   - a decline NMI later corrects to approved makes a `failed` subscription active again.
 - **Before sending:** a saved card that can't be charged (expired, closed, …) fails the order unsent. The blocklist is checked (stage and `applies_to` `rebill`); a block rejects the order and cancels the subscription (`cancelled_by = blocklist`).
 - **Pauses:** a paused subscription whose `resume_at` has come resumes at the start of the run (`subscription.resumed`), and is billed in the same run if due.
-- **To confirm on the NMI sandbox** after merge: that NMI accepts `billing_method=recurring` with the stored-credential fields (set a sandbox subscription's `next_bill_at` to now and let the worker bill it).
+- **The first sale** of a subscription (checkout, a recurring offer) sends `billing_method=initial_recurring`, with the customer's CVV and `stored_credential_indicator=stored`: NMI's "first transaction in a recurring sequence". A one-time offer sends no `billing_method`.
+- **Confirmed on the NMI sandbox** (13 Dec): a rebill with `billing_method=recurring` and the stored-credential fields is approved (`npm run demo:order -- --subscription`, then set the subscription's `next_bill_at` to now).
 
 ## Rebill retries
 

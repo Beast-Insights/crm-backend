@@ -43,8 +43,9 @@ export type SaleRequest = {
   initiatedBy: 'customer' | 'merchant';
   storedCredential: 'stored' | 'used';
   initialProviderTxnId: string | null;
-  // rebills: flags the merchant-initiated charge as a recurring payment
-  billingMethod?: 'recurring';
+  // NMI's billing_method: initial_recurring on the customer's first charge of a subscription
+  // (it starts the recurring sequence), recurring on each rebill after it
+  billingMethod?: 'initial_recurring' | 'recurring';
 };
 
 export type NmiResult = ChargeResult & { outboundRequestId: string };
