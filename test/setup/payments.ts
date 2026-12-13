@@ -282,7 +282,7 @@ export type PaymentsClient = {
   campaignId: string; // public ids, as the API takes them
   offerId: string;
   upsellOfferId: string; // $19.99, the campaign's upsell
-  ids: { campaign: string; product: string; upsellProduct: string }; // internal, for seeding
+  ids: { campaign: string; product: string; upsellProduct: string; mids: string[] }; // internal
 };
 
 const ALL_SCOPES = [
@@ -292,6 +292,8 @@ const ALL_SCOPES = [
   'orders:write',
   'refunds:write',
   'settlements:read',
+  'subscriptions:read',
+  'subscriptions:write',
 ];
 
 // A client with an NMI account (pointing at the fake), MIDs A and B, and one $49.99 offer.
@@ -451,6 +453,91 @@ export async function seedPaymentsClient(admin: Db, nmiUrl: string): Promise<Pay
     campaignId: toPublicId('campaign', ids.campaign),
     offerId: toPublicId('offer', ids.offer),
     upsellOfferId: toPublicId('offer', ids.upsellOffer),
-    ids: { campaign: ids.campaign, product: ids.product, upsellProduct: ids.upsellProduct },
+    ids: {
+      campaign: ids.campaign,
+      product: ids.product,
+      upsellProduct: ids.upsellProduct,
+      mids: [ids.midA, ids.midB],
+    },
   };
+}
+
+export type TestCycle = {
+  price: number; // cents
+  daysToNext?: number | null;
+  repeating?: boolean;
+  trial?: boolean;
+};
+
+// A campaign of the test client whose main offer bills in cycles (cycle 0 = the first
+// order), on the same MIDs. Returns the public campaign and offer ids.
+export async function addRecurringCampaign(
+  admin: Db,
+  client: PaymentsClient,
+  cycles: TestCycle[],
+  offerKind: 'trial_then_recurring' | 'recurring' | 'prepaid' | 'one_time' = 'recurring',
+) {
+  const campaignId = uuidv7();
+  const offerId = uuidv7();
+  await admin.transaction().execute(async (tx) => {
+    const { next } = await tx
+      .selectFrom('catalog.campaigns')
+      .select((eb) => eb.fn.coalesce(eb.fn.max('campaign_no'), eb.val(0)).as('next'))
+      .where('client_id', '=', client.clientId)
+      .executeTakeFirstOrThrow();
+    await tx
+      .insertInto('catalog.offers')
+      .values({
+        client_id: client.clientId,
+        id: offerId,
+        name: 'Serum club',
+        offer_kind: offerKind,
+      })
+      .execute();
+    for (const [cycleNo, c] of cycles.entries()) {
+      await tx
+        .insertInto('catalog.offer_cycles')
+        .values({
+          client_id: client.clientId,
+          id: uuidv7(),
+          offer_id: offerId,
+          cycle_no: cycleNo,
+          product_id: client.ids.product,
+          price_amount: c.price,
+          currency: 'USD',
+          days_to_next: c.daysToNext ?? null,
+          is_repeating: c.repeating ?? false,
+          is_trial: c.trial ?? false,
+        })
+        .execute();
+    }
+    await tx
+      .insertInto('catalog.campaigns')
+      .values({
+        client_id: client.clientId,
+        id: campaignId,
+        campaign_no: next + 1,
+        name: 'Club',
+        currency: 'USD',
+      })
+      .execute();
+    await tx
+      .insertInto('catalog.campaign_offers')
+      .values({
+        client_id: client.clientId,
+        id: uuidv7(),
+        campaign_id: campaignId,
+        offer_id: offerId,
+        role: 'main',
+        position: 0,
+      })
+      .execute();
+    for (const mid of client.ids.mids) {
+      await tx
+        .insertInto('catalog.campaign_mids')
+        .values({ client_id: client.clientId, id: uuidv7(), campaign_id: campaignId, mid_id: mid })
+        .execute();
+    }
+  });
+  return { campaignId: toPublicId('campaign', campaignId), offerId: toPublicId('offer', offerId) };
 }

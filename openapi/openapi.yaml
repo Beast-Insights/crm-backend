@@ -3616,4 +3616,1054 @@ paths:
                   - problems
                   - checked_at
                   - items
+  /v1/subscriptions/{id}/cancel:
+    post:
+      summary: "Cancel: no more rebills"
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^sub_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason_code:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_]*$
+                cancelled_by:
+                  type: string
+                  enum:
+                    - customer
+                    - agent
+                  default: customer
+              required:
+                - reason_code
+              additionalProperties: false
+      responses:
+        "200":
+          description: The subscription after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - subscription
+                  id:
+                    type: string
+                    pattern: ^sub_[0-9a-f]{32}$
+                  status:
+                    type: string
+                    enum:
+                      - active
+                      - paused
+                      - cancelled
+                      - failed
+                      - completed
+                  customer_id:
+                    type: string
+                    pattern: ^cus_[0-9a-f]{32}$
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  offer_id:
+                    type: string
+                    pattern: ^off_[0-9a-f]{32}$
+                  origin_order_id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  payment_method_id:
+                    type: string
+                    pattern: ^pm_[0-9a-f]{32}$
+                  quantity:
+                    type: integer
+                  current_cycle_no:
+                    type: integer
+                  next_bill_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  next_amount:
+                    type:
+                      - string
+                      - "null"
+                  currency:
+                    type: string
+                  last_mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  billing_plan:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cycle_no:
+                          type: integer
+                        price_amount:
+                          type: string
+                        days_to_next:
+                          type:
+                            - integer
+                            - "null"
+                        is_repeating:
+                          type: boolean
+                        is_trial:
+                          type: boolean
+                      required:
+                        - cycle_no
+                        - price_amount
+                        - days_to_next
+                        - is_repeating
+                        - is_trial
+                  retry:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      attempt_no:
+                        type: integer
+                      run_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - attempt_no
+                      - run_at
+                  paused_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  resume_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  pause_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  cancelled_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  cancelled_by:
+                    type:
+                      - string
+                      - "null"
+                  cancel_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - status
+                  - customer_id
+                  - campaign_id
+                  - offer_id
+                  - origin_order_id
+                  - payment_method_id
+                  - quantity
+                  - current_cycle_no
+                  - next_bill_at
+                  - next_amount
+                  - currency
+                  - last_mid_id
+                  - billing_plan
+                  - retry
+                  - paused_at
+                  - resume_at
+                  - pause_reason_code
+                  - cancelled_at
+                  - cancelled_by
+                  - cancel_reason_code
+                  - created_at
+  /v1/subscriptions/{id}/pause:
+    post:
+      summary: "Pause: no rebills until resumed (by a call, or at resume_at)"
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^sub_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason_code:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_]*$
+                resume_at:
+                  type: string
+                  format: date-time
+              required:
+                - reason_code
+              additionalProperties: false
+      responses:
+        "200":
+          description: The subscription after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - subscription
+                  id:
+                    type: string
+                    pattern: ^sub_[0-9a-f]{32}$
+                  status:
+                    type: string
+                    enum:
+                      - active
+                      - paused
+                      - cancelled
+                      - failed
+                      - completed
+                  customer_id:
+                    type: string
+                    pattern: ^cus_[0-9a-f]{32}$
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  offer_id:
+                    type: string
+                    pattern: ^off_[0-9a-f]{32}$
+                  origin_order_id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  payment_method_id:
+                    type: string
+                    pattern: ^pm_[0-9a-f]{32}$
+                  quantity:
+                    type: integer
+                  current_cycle_no:
+                    type: integer
+                  next_bill_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  next_amount:
+                    type:
+                      - string
+                      - "null"
+                  currency:
+                    type: string
+                  last_mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  billing_plan:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cycle_no:
+                          type: integer
+                        price_amount:
+                          type: string
+                        days_to_next:
+                          type:
+                            - integer
+                            - "null"
+                        is_repeating:
+                          type: boolean
+                        is_trial:
+                          type: boolean
+                      required:
+                        - cycle_no
+                        - price_amount
+                        - days_to_next
+                        - is_repeating
+                        - is_trial
+                  retry:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      attempt_no:
+                        type: integer
+                      run_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - attempt_no
+                      - run_at
+                  paused_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  resume_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  pause_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  cancelled_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  cancelled_by:
+                    type:
+                      - string
+                      - "null"
+                  cancel_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - status
+                  - customer_id
+                  - campaign_id
+                  - offer_id
+                  - origin_order_id
+                  - payment_method_id
+                  - quantity
+                  - current_cycle_no
+                  - next_bill_at
+                  - next_amount
+                  - currency
+                  - last_mid_id
+                  - billing_plan
+                  - retry
+                  - paused_at
+                  - resume_at
+                  - pause_reason_code
+                  - cancelled_at
+                  - cancelled_by
+                  - cancel_reason_code
+                  - created_at
+  /v1/subscriptions/{id}/resume:
+    post:
+      summary: Resume a paused subscription
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^sub_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                next_bill_at:
+                  type: string
+                  format: date-time
+              additionalProperties: false
+      responses:
+        "200":
+          description: The subscription after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - subscription
+                  id:
+                    type: string
+                    pattern: ^sub_[0-9a-f]{32}$
+                  status:
+                    type: string
+                    enum:
+                      - active
+                      - paused
+                      - cancelled
+                      - failed
+                      - completed
+                  customer_id:
+                    type: string
+                    pattern: ^cus_[0-9a-f]{32}$
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  offer_id:
+                    type: string
+                    pattern: ^off_[0-9a-f]{32}$
+                  origin_order_id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  payment_method_id:
+                    type: string
+                    pattern: ^pm_[0-9a-f]{32}$
+                  quantity:
+                    type: integer
+                  current_cycle_no:
+                    type: integer
+                  next_bill_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  next_amount:
+                    type:
+                      - string
+                      - "null"
+                  currency:
+                    type: string
+                  last_mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  billing_plan:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cycle_no:
+                          type: integer
+                        price_amount:
+                          type: string
+                        days_to_next:
+                          type:
+                            - integer
+                            - "null"
+                        is_repeating:
+                          type: boolean
+                        is_trial:
+                          type: boolean
+                      required:
+                        - cycle_no
+                        - price_amount
+                        - days_to_next
+                        - is_repeating
+                        - is_trial
+                  retry:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      attempt_no:
+                        type: integer
+                      run_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - attempt_no
+                      - run_at
+                  paused_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  resume_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  pause_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  cancelled_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  cancelled_by:
+                    type:
+                      - string
+                      - "null"
+                  cancel_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - status
+                  - customer_id
+                  - campaign_id
+                  - offer_id
+                  - origin_order_id
+                  - payment_method_id
+                  - quantity
+                  - current_cycle_no
+                  - next_bill_at
+                  - next_amount
+                  - currency
+                  - last_mid_id
+                  - billing_plan
+                  - retry
+                  - paused_at
+                  - resume_at
+                  - pause_reason_code
+                  - cancelled_at
+                  - cancelled_by
+                  - cancel_reason_code
+                  - created_at
+  /v1/subscriptions/{id}/restart:
+    post:
+      summary: Restart a cancelled or failed subscription
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^sub_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason_code:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_]*$
+                next_bill_at:
+                  type: string
+                  format: date-time
+              required:
+                - reason_code
+                - next_bill_at
+              additionalProperties: false
+      responses:
+        "200":
+          description: The subscription after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - subscription
+                  id:
+                    type: string
+                    pattern: ^sub_[0-9a-f]{32}$
+                  status:
+                    type: string
+                    enum:
+                      - active
+                      - paused
+                      - cancelled
+                      - failed
+                      - completed
+                  customer_id:
+                    type: string
+                    pattern: ^cus_[0-9a-f]{32}$
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  offer_id:
+                    type: string
+                    pattern: ^off_[0-9a-f]{32}$
+                  origin_order_id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  payment_method_id:
+                    type: string
+                    pattern: ^pm_[0-9a-f]{32}$
+                  quantity:
+                    type: integer
+                  current_cycle_no:
+                    type: integer
+                  next_bill_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  next_amount:
+                    type:
+                      - string
+                      - "null"
+                  currency:
+                    type: string
+                  last_mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  billing_plan:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cycle_no:
+                          type: integer
+                        price_amount:
+                          type: string
+                        days_to_next:
+                          type:
+                            - integer
+                            - "null"
+                        is_repeating:
+                          type: boolean
+                        is_trial:
+                          type: boolean
+                      required:
+                        - cycle_no
+                        - price_amount
+                        - days_to_next
+                        - is_repeating
+                        - is_trial
+                  retry:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      attempt_no:
+                        type: integer
+                      run_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - attempt_no
+                      - run_at
+                  paused_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  resume_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  pause_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  cancelled_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  cancelled_by:
+                    type:
+                      - string
+                      - "null"
+                  cancel_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - status
+                  - customer_id
+                  - campaign_id
+                  - offer_id
+                  - origin_order_id
+                  - payment_method_id
+                  - quantity
+                  - current_cycle_no
+                  - next_bill_at
+                  - next_amount
+                  - currency
+                  - last_mid_id
+                  - billing_plan
+                  - retry
+                  - paused_at
+                  - resume_at
+                  - pause_reason_code
+                  - cancelled_at
+                  - cancelled_by
+                  - cancel_reason_code
+                  - created_at
+  /v1/subscriptions:
+    get:
+      summary: Subscriptions, newest first
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^cus_[0-9a-f]{32}$
+          required: false
+          name: customer_id
+          in: query
+        - schema:
+            type: string
+            enum:
+              - active
+              - paused
+              - cancelled
+              - failed
+              - completed
+          required: false
+          name: status
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Subscriptions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - list
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        object:
+                          type: string
+                          enum:
+                            - subscription
+                        id:
+                          type: string
+                          pattern: ^sub_[0-9a-f]{32}$
+                        status:
+                          type: string
+                          enum:
+                            - active
+                            - paused
+                            - cancelled
+                            - failed
+                            - completed
+                        customer_id:
+                          type: string
+                          pattern: ^cus_[0-9a-f]{32}$
+                        campaign_id:
+                          type: string
+                          pattern: ^cmp_[0-9a-f]{32}$
+                        offer_id:
+                          type: string
+                          pattern: ^off_[0-9a-f]{32}$
+                        origin_order_id:
+                          type: string
+                          pattern: ^ord_[0-9a-f]{32}$
+                        payment_method_id:
+                          type: string
+                          pattern: ^pm_[0-9a-f]{32}$
+                        quantity:
+                          type: integer
+                        current_cycle_no:
+                          type: integer
+                        next_bill_at:
+                          type:
+                            - string
+                            - "null"
+                          format: date-time
+                        next_amount:
+                          type:
+                            - string
+                            - "null"
+                        currency:
+                          type: string
+                        last_mid_id:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^mid_[0-9a-f]{32}$
+                        billing_plan:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              cycle_no:
+                                type: integer
+                              price_amount:
+                                type: string
+                              days_to_next:
+                                type:
+                                  - integer
+                                  - "null"
+                              is_repeating:
+                                type: boolean
+                              is_trial:
+                                type: boolean
+                            required:
+                              - cycle_no
+                              - price_amount
+                              - days_to_next
+                              - is_repeating
+                              - is_trial
+                        retry:
+                          type:
+                            - object
+                            - "null"
+                          properties:
+                            attempt_no:
+                              type: integer
+                            run_at:
+                              type: string
+                              format: date-time
+                          required:
+                            - attempt_no
+                            - run_at
+                        paused_at:
+                          type:
+                            - string
+                            - "null"
+                          format: date-time
+                        resume_at:
+                          type:
+                            - string
+                            - "null"
+                          format: date-time
+                        pause_reason_code:
+                          type:
+                            - string
+                            - "null"
+                        cancelled_at:
+                          type:
+                            - string
+                            - "null"
+                          format: date-time
+                        cancelled_by:
+                          type:
+                            - string
+                            - "null"
+                        cancel_reason_code:
+                          type:
+                            - string
+                            - "null"
+                        created_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - object
+                        - id
+                        - status
+                        - customer_id
+                        - campaign_id
+                        - offer_id
+                        - origin_order_id
+                        - payment_method_id
+                        - quantity
+                        - current_cycle_no
+                        - next_bill_at
+                        - next_amount
+                        - currency
+                        - last_mid_id
+                        - billing_plan
+                        - retry
+                        - paused_at
+                        - resume_at
+                        - pause_reason_code
+                        - cancelled_at
+                        - cancelled_by
+                        - cancel_reason_code
+                        - created_at
+                required:
+                  - object
+                  - data
+  /v1/subscriptions/{id}:
+    get:
+      summary: One subscription with its billing plan
+      tags:
+        - Subscriptions
+      parameters:
+        - schema:
+            type: string
+            pattern: ^sub_[0-9a-f]{32}$
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The subscription
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum:
+                      - subscription
+                  id:
+                    type: string
+                    pattern: ^sub_[0-9a-f]{32}$
+                  status:
+                    type: string
+                    enum:
+                      - active
+                      - paused
+                      - cancelled
+                      - failed
+                      - completed
+                  customer_id:
+                    type: string
+                    pattern: ^cus_[0-9a-f]{32}$
+                  campaign_id:
+                    type: string
+                    pattern: ^cmp_[0-9a-f]{32}$
+                  offer_id:
+                    type: string
+                    pattern: ^off_[0-9a-f]{32}$
+                  origin_order_id:
+                    type: string
+                    pattern: ^ord_[0-9a-f]{32}$
+                  payment_method_id:
+                    type: string
+                    pattern: ^pm_[0-9a-f]{32}$
+                  quantity:
+                    type: integer
+                  current_cycle_no:
+                    type: integer
+                  next_bill_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  next_amount:
+                    type:
+                      - string
+                      - "null"
+                  currency:
+                    type: string
+                  last_mid_id:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^mid_[0-9a-f]{32}$
+                  billing_plan:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cycle_no:
+                          type: integer
+                        price_amount:
+                          type: string
+                        days_to_next:
+                          type:
+                            - integer
+                            - "null"
+                        is_repeating:
+                          type: boolean
+                        is_trial:
+                          type: boolean
+                      required:
+                        - cycle_no
+                        - price_amount
+                        - days_to_next
+                        - is_repeating
+                        - is_trial
+                  retry:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      attempt_no:
+                        type: integer
+                      run_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - attempt_no
+                      - run_at
+                  paused_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  resume_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  pause_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  cancelled_at:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  cancelled_by:
+                    type:
+                      - string
+                      - "null"
+                  cancel_reason_code:
+                    type:
+                      - string
+                      - "null"
+                  created_at:
+                    type: string
+                    format: date-time
+                required:
+                  - object
+                  - id
+                  - status
+                  - customer_id
+                  - campaign_id
+                  - offer_id
+                  - origin_order_id
+                  - payment_method_id
+                  - quantity
+                  - current_cycle_no
+                  - next_bill_at
+                  - next_amount
+                  - currency
+                  - last_mid_id
+                  - billing_plan
+                  - retry
+                  - paused_at
+                  - resume_at
+                  - pause_reason_code
+                  - cancelled_at
+                  - cancelled_by
+                  - cancel_reason_code
+                  - created_at
 webhooks: {}

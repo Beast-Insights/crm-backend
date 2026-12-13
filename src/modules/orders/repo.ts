@@ -190,6 +190,7 @@ export async function findTransactions(tx: Tx, orderIds: string[]) {
       't.corrects_transaction_id',
       't.decline_code',
       'd.customer_message',
+      'd.needs_updated_card',
       't.raw_response_text',
       't.auth_code',
       't.avs_result_raw',
@@ -448,4 +449,179 @@ export async function reasonCodeOf(tx: Tx, reasonCodeId: string | null): Promise
     .where('id', '=', reasonCodeId)
     .executeTakeFirst();
   return row?.code ?? null;
+}
+
+// What starting a subscription needs from a paid first order: the order, its main item and
+// the approved first sale (its card and MID)
+export async function findSubscriptionOrigin(tx: Tx, orderId: string) {
+  return tx
+    .selectFrom('sales.orders as o')
+    .innerJoin('sales.order_items as i', (j) =>
+      j
+        .onRef('i.client_id', '=', 'o.client_id')
+        .onRef('i.order_id', '=', 'o.id')
+        .on('i.role', '=', 'main'),
+    )
+    .innerJoin('sales.transactions as t', (j) =>
+      j
+        .onRef('t.client_id', '=', 'o.client_id')
+        .onRef('t.order_id', '=', 'o.id')
+        .on('t.transaction_type', '=', 'sale')
+        .on('t.charge_role', '=', 'initial')
+        .on('t.status', '=', 'approved'),
+    )
+    .select([
+      'o.order_type',
+      'o.campaign_id',
+      'o.customer_id',
+      'i.id as order_item_id',
+      'i.offer_id',
+      'i.quantity',
+      't.payment_method_id',
+      't.mid_id',
+    ])
+    .where('o.id', '=', orderId)
+    .orderBy('t.created_at')
+    .executeTakeFirst();
+}
+
+// The first order and its main item belong to the subscription they started, as cycle 0
+export async function linkOrderToSubscription(
+  tx: Tx,
+  orderId: string,
+  orderItemId: string,
+  subscriptionId: string,
+) {
+  await tx
+    .updateTable('sales.orders')
+    .set({ subscription_id: subscriptionId, cycle_no: 0 })
+    .where('id', '=', orderId)
+    .where('subscription_id', 'is', null)
+    .execute();
+  await tx
+    .updateTable('sales.order_items')
+    .set({ subscription_id: subscriptionId })
+    .where('id', '=', orderItemId)
+    .where('subscription_id', 'is', null)
+    .execute();
+}
+
+// The order that bills a subscription's cycle (one per cycle: orders_subscription_cycle_key)
+export async function findCycleOrder(tx: Tx, subscriptionId: string, cycleNo: number) {
+  return tx
+    .selectFrom('sales.orders')
+    .selectAll()
+    .where('subscription_id', '=', subscriptionId)
+    .where('cycle_no', '=', cycleNo)
+    .executeTakeFirst();
+}
+
+// The order's latest sale attempt (a re-attempt links to it and counts on from it)
+export async function findLastSaleAttempt(tx: Tx, orderId: string) {
+  return tx
+    .selectFrom('sales.transactions')
+    .select([
+      'id',
+      'root_transaction_id',
+      'attempt_no',
+      'status',
+      'decline_code',
+      'payment_method_id',
+      'card_brand',
+    ])
+    .where('order_id', '=', orderId)
+    .where('transaction_type', '=', 'sale')
+    .orderBy('attempt_no', 'desc')
+    .orderBy('created_at', 'desc')
+    .executeTakeFirst();
+}
+
+// What a subscription follows when one of its orders is paid or fails: the order's type and
+// cycle, and the MID of its approved sale
+export async function findOrderForSubscription(tx: Tx, orderId: string) {
+  const order = await tx
+    .selectFrom('sales.orders')
+    .select(['order_type', 'subscription_id', 'cycle_no'])
+    .where('id', '=', orderId)
+    .executeTakeFirst();
+  if (!order) {
+    return undefined;
+  }
+  const sale = await tx
+    .selectFrom('sales.transactions')
+    .select('mid_id')
+    .where('order_id', '=', orderId)
+    .where('transaction_type', '=', 'sale')
+    .where('status', '=', 'approved')
+    .orderBy('created_at', 'desc')
+    .executeTakeFirst();
+  return { ...order, approvedMidId: sale?.mid_id ?? null };
+}
+
+// What a decline allows (ref.decline_codes)
+export async function findDeclineRule(tx: Tx, code: string) {
+  return tx
+    .selectFrom('ref.decline_codes')
+    .select([
+      'is_retryable',
+      'is_hard',
+      sql<number>`coalesce(extract(epoch FROM default_min_wait), 0)::int`.as('min_wait_seconds'),
+    ])
+    .where('code', '=', code)
+    .executeTakeFirst();
+}
+
+// The card network's retry limits in force (ref.retry_limits), per card
+export async function findRetryLimits(tx: Tx, network: string) {
+  return tx
+    .selectFrom('ref.retry_limits')
+    .select([
+      'network',
+      'max_count',
+      'counts',
+      sql<number>`extract(epoch FROM "window")::int`.as('window_seconds'),
+    ])
+    .where('network', '=', network)
+    .where('scope', '=', 'card')
+    .where('is_active', '=', true)
+    .where('effective_on', '<=', sql<Date>`current_date`)
+    .where((eb) =>
+      eb.or([eb('ended_on', 'is', null), eb('ended_on', '>', sql<Date>`current_date`)]),
+    )
+    .execute();
+}
+
+// Charges on one card (every order and charge role) in the window before `until`: all
+// attempts, or only declines
+export async function countCardSales(
+  tx: Tx,
+  input: { paymentMethodId: string; until: Date; windowSeconds: number; declinedOnly: boolean },
+): Promise<number> {
+  let query = tx
+    .selectFrom('sales.transactions')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('payment_method_id', '=', input.paymentMethodId)
+    .where('transaction_type', '=', 'sale')
+    .where(
+      'created_at',
+      '>',
+      sql<Date>`${input.until}::timestamptz - make_interval(secs => ${input.windowSeconds})`,
+    );
+  if (input.declinedOnly) {
+    query = query.where('status', '=', 'declined');
+  }
+  const row = await query.executeTakeFirstOrThrow();
+  return Number(row.n);
+}
+
+// now() + the given seconds, from the database clock
+export async function secondsFromNow(tx: Tx, seconds: number): Promise<Date> {
+  const { rows } = await sql<{
+    at: Date;
+  }>`SELECT now() + make_interval(secs => ${seconds}) AS at`.execute(tx);
+  const row = rows[0];
+  if (!row) {
+    throw new Error('secondsFromNow: no row');
+  }
+  return row.at;
 }

@@ -9,6 +9,7 @@ import {
   findCampaignMids,
   findCampaignOffers,
   findMid,
+  findOfferCycles,
   findProviderAccount,
 } from './repo.js';
 import type { CampaignResponse } from './schemas.js';
@@ -171,5 +172,82 @@ export async function activeMidInTx(tx: Tx, midId: string): Promise<MidChoice> {
     providerCode: mid.provider_code,
     apiBaseUrl: mid.api_base_url,
     credentialsSecretRef: mid.credentials_secret_ref,
+  };
+}
+
+// An offer's billing plan, as a subscription freezes it at purchase (offer_snapshot)
+export type BillingCycle = {
+  cycleNo: number;
+  offerCycleId: string;
+  productId: string;
+  priceAmount: number;
+  currency: string;
+  daysToNext: number | null; // null: the last cycle
+  isRepeating: boolean; // bill this cycle again and again until cancelled
+  isTrial: boolean;
+  isShippable: boolean;
+};
+export type BillingPlan = { offerKind: string; cycles: BillingCycle[] };
+
+export async function billingPlanInTx(tx: Tx, offerId: string): Promise<BillingPlan> {
+  const rows = await findOfferCycles(tx, offerId);
+  return {
+    offerKind: rows[0]?.offer_kind ?? 'one_time',
+    cycles: rows.map((c) => ({
+      cycleNo: c.cycle_no,
+      offerCycleId: c.id,
+      productId: c.product_id,
+      priceAmount: c.price_amount,
+      currency: c.currency,
+      daysToNext: c.days_to_next,
+      isRepeating: c.is_repeating,
+      isTrial: c.is_trial,
+      isShippable: c.is_shippable,
+    })),
+  };
+}
+
+// The MID a rebill charges on. A stand-in for Beast routing, which will pick the MID for
+// every attempt (decided 12 Dec): the subscription's last MID while it can take charges,
+// else the campaign's first active MID. Only MIDs on the first sale's NMI account: the
+// stored-card link (initial_transaction_id) is that account's own transaction id.
+export async function rebillMidInTx(
+  tx: Tx,
+  input: { lastMidId: string | null; campaignId: string; providerAccountId: string },
+): Promise<MidChoice | null> {
+  if (input.lastMidId) {
+    const last = await findMid(tx, input.lastMidId);
+    if (
+      last?.status === 'active' &&
+      last.account_status === 'active' &&
+      last.provider_account_id === input.providerAccountId
+    ) {
+      return midChoice(last);
+    }
+  }
+  const mids = await findCampaignMids(tx, input.campaignId);
+  const same = mids.find((m) => m.provider_account_id === input.providerAccountId);
+  return same ? midChoice(same) : null;
+}
+
+function midChoice(m: {
+  mid_id: string;
+  mid_name: string;
+  external_ref: string | null;
+  descriptor: string;
+  provider_account_id: string;
+  provider_code: string;
+  api_base_url: string | null;
+  credentials_secret_ref: string | null;
+}): MidChoice {
+  return {
+    midId: m.mid_id,
+    midName: m.mid_name,
+    processorId: m.external_ref,
+    descriptor: m.descriptor,
+    providerAccountId: m.provider_account_id,
+    providerCode: m.provider_code,
+    apiBaseUrl: m.api_base_url,
+    credentialsSecretRef: m.credentials_secret_ref,
   };
 }

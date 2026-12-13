@@ -43,6 +43,8 @@ export type SaleRequest = {
   initiatedBy: 'customer' | 'merchant';
   storedCredential: 'stored' | 'used';
   initialProviderTxnId: string | null;
+  // rebills: flags the merchant-initiated charge as a recurring payment
+  billingMethod?: 'recurring';
 };
 
 export type NmiResult = ChargeResult & { outboundRequestId: string };
@@ -122,6 +124,9 @@ export function nmiSale(
   }
   if (sale.initialProviderTxnId) {
     fields.initial_transaction_id = sale.initialProviderTxnId;
+  }
+  if (sale.billingMethod) {
+    fields.billing_method = sale.billingMethod;
   }
   return transact(db, ctx, account, 'sale', sale.transactionId, fields, vgsOutbound);
 }

@@ -307,12 +307,12 @@ function toPaymentMethod(
 // host(inet); card_bin a 6–8 digit prefix; card_bin_last4 `<first 6>:<last 4>`;
 // address_hash sha256 of the normalised billing address (normalizedAddressHash).
 
-export type BlocklistStage = 'checkout' | 'upsell';
+export type BlocklistStage = 'checkout' | 'upsell' | 'rebill';
 
 export type BlocklistInput = {
   stage: BlocklistStage;
-  // which charges an entry applies to: initial, straight_sale, upsell (entries' applies_to)
-  appliesTo: 'initial' | 'straight_sale' | 'upsell';
+  // which charges an entry applies to: initial, straight_sale, upsell, rebill (entries' applies_to)
+  appliesTo: 'initial' | 'straight_sale' | 'upsell' | 'rebill';
   campaignId: string;
   productIds: string[];
   customerId: string;

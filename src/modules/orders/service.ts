@@ -24,9 +24,11 @@ import {
   planOrderInTx,
   planUpsellInTx,
   providerAccountInTx,
+  rebillMidInTx,
 } from '../catalog/service.js';
 import {
   attachCardInTx,
+  type CardForCharge,
   cardForChargeInTx,
   type CardOnCustomer,
   checkBlocklistInTx,
@@ -36,17 +38,37 @@ import {
   upsertCustomerForOrderInTx,
 } from '../customers/service.js';
 import {
+  cancelForBlocklistInTx,
+  claimDueRebillInTx,
+  type DueRebill,
+  dueSubscriptionIdsInTx,
+  recordRebillFailedInTx,
+  recordRebillPaidInTx,
+  resumeDueSubscriptions,
+  scheduleRebillRetryInTx,
+  skipRebillRetryInTx,
+  startSubscriptionInTx,
+  takeRebillRetryInTx,
+} from '../subscriptions/service.js';
+import {
   addToOrderTotals,
+  countCardSales,
   countOrderItems,
   findApprovedInitialSale,
   findCorrection,
+  findCycleOrder,
+  findDeclineRule,
+  findLastSaleAttempt,
   findOrder,
+  findOrderForSubscription,
   findOrderItems,
   findOrderPaymentMethods,
   findReasonCode,
   findRecentSameOrder,
+  findRetryLimits,
   findSaleReversals,
   findSubscription,
+  findSubscriptionOrigin,
   findTransaction,
   findTransactions,
   findUnresolvedTransactions,
@@ -56,11 +78,13 @@ import {
   insertOrder,
   insertOrderItem,
   insertTransaction,
+  linkOrderToSubscription,
   nextOrderNo,
   reasonCodeOf,
   resolveIfUnresolved,
   resolveTransaction,
   searchOrders,
+  secondsFromNow,
   setItemsStatus,
   setItemStatus,
   setOrderStatus,
@@ -514,6 +538,151 @@ async function markOrderPaid(
     orderId,
     customerId,
   });
+  await subscriptionFollowsPaidOrderInTx(tx, ctx, orderId);
+}
+
+// A paid order moves its subscription on. Every path that marks an order paid comes here
+// (checkout, the rebill engine, a correction from NMI, the status checker), so a sale NMI
+// approved late still starts or advances its subscription; a second call changes nothing.
+//   first order of a recurring offer → starts the subscription
+//   rebill order → the subscription moves to that cycle
+async function subscriptionFollowsPaidOrderInTx(tx: Tx, ctx: Ctx, orderId: string) {
+  const order = await findOrderForSubscription(tx, orderId);
+  if (order?.order_type === 'rebill' && order.subscription_id && order.cycle_no !== null) {
+    await recordRebillPaidInTx(tx, ctx, {
+      subscriptionId: order.subscription_id,
+      cycleNo: order.cycle_no,
+      orderId,
+      midId: order.approvedMidId,
+    });
+    return;
+  }
+  const origin = await findSubscriptionOrigin(tx, orderId);
+  if (origin?.order_type !== 'subscription_initial' || !origin.payment_method_id) {
+    return;
+  }
+  const subscriptionId = await startSubscriptionInTx(tx, ctx, {
+    orderId,
+    orderItemId: origin.order_item_id,
+    customerId: origin.customer_id,
+    campaignId: origin.campaign_id,
+    offerId: origin.offer_id,
+    quantity: origin.quantity,
+    paymentMethodId: origin.payment_method_id,
+    midId: origin.mid_id,
+  });
+  if (subscriptionId) {
+    await linkOrderToSubscription(tx, orderId, origin.order_item_id, subscriptionId);
+  }
+}
+
+// A rebill order that ended declined or failed is tried again later, or stops its
+// subscription (docs/PAYMENTS.md "Rebill retries")
+async function subscriptionFollowsUnpaidOrderInTx(
+  tx: Tx,
+  ctx: Ctx,
+  orderId: string,
+  status: string,
+) {
+  const order = await findOrderForSubscription(tx, orderId);
+  if (order?.order_type !== 'rebill' || !order.subscription_id || order.cycle_no === null) {
+    return;
+  }
+  const decision = await rebillRetryDecisionInTx(tx, orderId);
+  if (decision.retry) {
+    await scheduleRebillRetryInTx(tx, ctx, {
+      subscriptionId: order.subscription_id,
+      cycleNo: order.cycle_no,
+      orderId,
+      rootTransactionId: decision.rootTransactionId,
+      attemptNo: decision.attemptNo,
+      runAt: decision.runAt,
+      declineCode: decision.declineCode,
+    });
+    return;
+  }
+  await recordRebillFailedInTx(tx, ctx, {
+    subscriptionId: order.subscription_id,
+    cycleNo: order.cycle_no,
+    orderId,
+    reason: `${status}: ${decision.reason}`,
+  });
+}
+
+// ── Rebill retries: the CRM's policy (decided 12 Dec: the CRM owns the schedule and the
+// networks' limits; routing picks the MID for each attempt). Days to wait after attempt
+// 1, 2, 3 of a cycle; attempt 4 is the last. A decline's own minimum wait (retry_later: 3
+// days) is kept if longer.
+export const REBILL_RETRY_DAYS = [1, 3, 5];
+
+type RetryDecision =
+  | {
+      retry: true;
+      runAt: Date;
+      attemptNo: number;
+      rootTransactionId: string;
+      declineCode: string | null;
+    }
+  | { retry: false; reason: string };
+
+async function rebillRetryDecisionInTx(tx: Tx, orderId: string): Promise<RetryDecision> {
+  const last = await findLastSaleAttempt(tx, orderId);
+  if (!last) {
+    return { retry: false, reason: 'nothing was sent (card or MID unusable)' };
+  }
+  const rule = last.decline_code ? await findDeclineRule(tx, last.decline_code) : undefined;
+  if (rule && (!rule.is_retryable || rule.is_hard)) {
+    return { retry: false, reason: `never retried: ${last.decline_code ?? ''}` };
+  }
+  const days = REBILL_RETRY_DAYS[last.attempt_no - 1];
+  if (days === undefined) {
+    return { retry: false, reason: `all ${String(REBILL_RETRY_DAYS.length + 1)} attempts used` };
+  }
+  const runAt = await secondsFromNow(tx, Math.max(days * 86_400, rule?.min_wait_seconds ?? 0));
+  if (last.payment_method_id) {
+    const limit = await networkLimitReachedInTx(tx, {
+      paymentMethodId: last.payment_method_id,
+      brand: last.card_brand,
+      at: runAt,
+    });
+    if (limit) {
+      return { retry: false, reason: limit };
+    }
+  }
+  return {
+    retry: true,
+    runAt,
+    attemptNo: last.attempt_no + 1,
+    rootTransactionId: last.root_transaction_id,
+    declineCode: last.decline_code,
+  };
+}
+
+// Whether one more attempt on this card at `at` would break a card network's limit
+// (ref.retry_limits): returns why, or null. Counts every sale on the card, any order.
+async function networkLimitReachedInTx(
+  tx: Tx,
+  card: { paymentMethodId: string; brand: string | null; at: Date },
+): Promise<string | null> {
+  if (!card.brand) {
+    return null;
+  }
+  for (const limit of await findRetryLimits(tx, card.brand.toLowerCase())) {
+    const declinedOnly = limit.counts === 'declines';
+    const count = await countCardSales(tx, {
+      paymentMethodId: card.paymentMethodId,
+      until: card.at,
+      windowSeconds: limit.window_seconds,
+      declinedOnly,
+    });
+    // declines: another try is allowed while fewer than the limit; attempts: this one counts
+    if (declinedOnly ? count >= limit.max_count : count + 1 > limit.max_count) {
+      const hours = limit.window_seconds / 3600;
+      const window = hours >= 48 ? `${String(hours / 24)} days` : `${String(hours)} hours`;
+      return `${limit.network} limit: ${String(limit.max_count)} ${limit.counts} in ${window}`;
+    }
+  }
+  return null;
 }
 
 async function markOrderUnpaid(
@@ -532,6 +701,7 @@ async function markOrderUnpaid(
     orderId,
     customerId,
   });
+  await subscriptionFollowsUnpaidOrderInTx(tx, ctx, orderId, status);
 }
 
 // POST /v1/orders/{id}/upsells (ORDERS-API A4). Charges an upsell offer on the card and MID
@@ -894,7 +1064,8 @@ export async function getOrder(db: Db, ctx: Ctx, id: string): Promise<OrderRespo
         created_at: t.created_at.toISOString(),
       })),
       can_retry: order.status === 'declined',
-      needs_new_card: order.status === 'declined' && lastSale?.decline_code === 'invalid_card_data',
+      // the decline says a new card is needed (invalid details, expired, newer details at the bank)
+      needs_new_card: order.status === 'declined' && lastSale?.needs_updated_card === true,
       placed_at: order.placed_at.toISOString(),
     };
   });
@@ -1525,4 +1696,398 @@ async function recordFinding(
     found,
   );
   return true;
+}
+
+// ── The rebill engine (M7 step 3, docs/PAYMENTS.md "Rebills"). The worker runs it every
+// minute per client. Each due subscription is billed on its own: one order per cycle (a
+// unique key), charged on the saved card as a merchant-initiated recurring payment. A charge
+// with no answer leaves its order pending: the engine never sends that cycle again, the
+// status checker settles it. Every result reaches the subscription through markOrderPaid /
+// markOrderUnpaid, whichever path it comes by.
+
+export type RebillOptions = { limit: number };
+export const REBILL_DEFAULTS: RebillOptions = { limit: 50 };
+
+export type RebillSummary = {
+  resumed: number;
+  due: number;
+  approved: number;
+  declined: number;
+  failed: number;
+  unknown: number;
+  rejected: number;
+  skipped: number;
+};
+
+type RebillOutcome = 'approved' | 'declined' | 'failed' | 'unknown' | 'rejected' | 'skipped';
+
+export async function runRebills(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  options: RebillOptions = REBILL_DEFAULTS,
+): Promise<RebillSummary> {
+  const summary: RebillSummary = {
+    resumed: await resumeDueSubscriptions(deps.db, ctx, options.limit),
+    due: 0,
+    approved: 0,
+    declined: 0,
+    failed: 0,
+    unknown: 0,
+    rejected: 0,
+    skipped: 0,
+  };
+  const ids = await withClient(deps.db, ctx.clientId, (tx) =>
+    dueSubscriptionIdsInTx(tx, options.limit),
+  );
+  summary.due = ids.length;
+  for (const subscriptionId of ids) {
+    const log = ctx.log.child({ subscriptionId });
+    try {
+      summary[await rebillSubscription(deps, { ...ctx, log }, subscriptionId)] += 1;
+    } catch (error) {
+      // one subscription's error never stops the others; its order (if any) stays as written
+      log.error({ err: error }, 'rebill failed');
+      summary.skipped += 1;
+    }
+  }
+  return summary;
+}
+
+type StartedRebill = {
+  orderId: string;
+  transactionId: string;
+  due: DueRebill;
+  mid: MidChoice;
+  card: CardForCharge;
+  initialProviderTxnId: string;
+  customer: { first_name: string | null; last_name: string | null; phone: string | null };
+  billing: Record<string, string | null>;
+};
+
+async function rebillSubscription(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  subscriptionId: string,
+): Promise<RebillOutcome> {
+  const { db } = deps;
+  const prepared = await withClient(
+    db,
+    ctx.clientId,
+    async (tx): Promise<StartedRebill | RebillOutcome> => {
+      const due = await claimDueRebillInTx(tx, subscriptionId);
+      if (!due) {
+        return 'skipped';
+      }
+      const existing = await findCycleOrder(tx, subscriptionId, due.cycleNo);
+      // a cycle whose order is waiting on an answer, or already paid, is never charged again
+      if (existing && existing.status !== 'declined' && existing.status !== 'failed') {
+        ctx.log.info(
+          { orderId: existing.id, status: existing.status },
+          'rebill cycle already has an order; not charged again',
+        );
+        return 'skipped';
+      }
+      // charging a declined order again (a retry, or a restart): only within the card
+      // networks' limits, checked now, as other charges on the card may have used them up
+      const previous = existing ? await findLastSaleAttempt(tx, existing.id) : undefined;
+      if (existing && previous?.payment_method_id) {
+        const limit = await networkLimitReachedInTx(tx, {
+          paymentMethodId: previous.payment_method_id,
+          brand: previous.card_brand,
+          at: await secondsFromNow(tx, 0),
+        });
+        if (limit) {
+          await skipRebillRetryInTx(tx, existing.id, limit);
+          await recordRebillFailedInTx(tx, ctx, {
+            subscriptionId,
+            cycleNo: due.cycleNo,
+            orderId: existing.id,
+            reason: limit,
+          });
+          ctx.log.warn({ orderId: existing.id, limit }, 'rebill not sent again: network limit');
+          return 'failed';
+        }
+      }
+      const origin = await findOrder(tx, due.originOrderId);
+      const first = await findApprovedInitialSale(tx, due.originOrderId);
+      if (!origin || !first?.provider_txn_id) {
+        throw new Error('subscription without a paid first order');
+      }
+      const billing = (origin.billing_address_snapshot ?? {}) as Record<string, string | null>;
+      const orderId = existing?.id ?? uuidv7();
+      if (existing) {
+        await setOrderStatus(tx, orderId, 'pending');
+        await setItemsStatus(tx, orderId, 'pending');
+        await writeEvent(tx, ctx, {
+          eventType: 'order.reattempted',
+          entityType: 'order',
+          entityId: orderId,
+          orderId,
+          customerId: due.customerId,
+          payload: { previous_status: existing.status, cycle_no: due.cycleNo },
+        });
+      } else {
+        await createRebillOrderInTx(tx, ctx, due, orderId, origin.id, billing);
+      }
+
+      // the card: the one saved at checkout. One that can't be charged fails the order unsent.
+      let card: CardForCharge;
+      try {
+        card = await cardForChargeInTx(
+          tx,
+          due.paymentMethodId,
+          first.payment_method_token_id ?? '',
+        );
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'CARD_NOT_USABLE') {
+          throw error;
+        }
+        await markOrderUnpaid(tx, ctx, orderId, due.customerId, 'failed');
+        ctx.log.warn({ orderId }, 'rebill not sent: the saved card cannot be charged');
+        return 'failed';
+      }
+
+      const customer = (await customersInTx(tx, [due.customerId])).get(due.customerId);
+      if (!customer) {
+        throw new Error('subscription without customer');
+      }
+      const screen = await checkBlocklistInTx(tx, ctx, {
+        stage: 'rebill',
+        appliesTo: 'rebill',
+        campaignId: due.campaignId,
+        productIds: [due.cycle.productId],
+        customerId: due.customerId,
+        orderId,
+        email: customer.email,
+        phone: customer.phone,
+        country: billing.country ?? '',
+        ip: null,
+        card,
+        address: {
+          line1: billing.line1 ?? '',
+          line2: billing.line2 ?? null,
+          city: billing.city ?? '',
+          region: billing.region ?? null,
+          postal_code: billing.postal_code ?? '',
+          country: billing.country ?? '',
+        },
+      });
+      if (screen.outcome === 'blocked') {
+        await setOrderStatus(tx, orderId, 'rejected');
+        await setItemsStatus(tx, orderId, 'cancelled');
+        await writeEvent(tx, ctx, {
+          eventType: 'order.rejected',
+          entityType: 'order',
+          entityId: orderId,
+          orderId,
+          customerId: due.customerId,
+          payload: { reason: screen.reason, match_types: screen.matchTypes },
+        });
+        await cancelForBlocklistInTx(tx, ctx, { subscriptionId, orderId });
+        return 'rejected';
+      }
+
+      // the MID: a stand-in for Beast routing, on the first sale's NMI account
+      const mid = await rebillMidInTx(tx, {
+        lastMidId: due.lastMidId,
+        campaignId: due.campaignId,
+        providerAccountId: first.provider_account_id,
+      });
+      if (!mid) {
+        await markOrderUnpaid(tx, ctx, orderId, due.customerId, 'failed');
+        ctx.log.error({ orderId }, 'rebill not sent: no active MID on the first sale’s account');
+        return 'failed';
+      }
+
+      // the charge row commits before anything is sent
+      const transactionId = uuidv7();
+      await insertTransaction(tx, {
+        client_id: ctx.clientId,
+        id: transactionId,
+        order_id: orderId,
+        subscription_id: subscriptionId,
+        transaction_type: 'sale',
+        charge_role: 'rebill',
+        root_transaction_id: previous?.root_transaction_id ?? transactionId,
+        retry_of_transaction_id: previous?.id ?? null,
+        attempt_no: (previous?.attempt_no ?? 0) + 1,
+        payment_method_id: card.paymentMethodId,
+        payment_method_token_id: card.tokenId,
+        provider_account_id: mid.providerAccountId,
+        mid_id: mid.midId,
+        amount: due.amount,
+        currency: due.currency,
+        initiated_by: 'merchant',
+        cof_type: 'mit_recurring',
+        is_cvv_sent: false,
+        initial_provider_txn_id_sent: first.provider_txn_id,
+        source: 'scheduler',
+        card_bin: card.bin,
+        card_last4: card.last4,
+        card_brand: card.brand,
+        descriptor_sent: mid.descriptor,
+      });
+      if (existing) {
+        await takeRebillRetryInTx(tx, orderId, transactionId);
+      }
+      return {
+        orderId,
+        transactionId,
+        due,
+        mid,
+        card,
+        initialProviderTxnId: first.provider_txn_id,
+        customer,
+        billing,
+      };
+    },
+  );
+  if (typeof prepared === 'string') {
+    return prepared;
+  }
+  return sendRebill(deps, ctx, prepared);
+}
+
+async function createRebillOrderInTx(
+  tx: Tx,
+  ctx: Ctx,
+  due: DueRebill,
+  orderId: string,
+  originOrderId: string,
+  billing: Record<string, string | null>,
+) {
+  const parent = await findCycleOrder(tx, due.subscriptionId, due.previousCycleNo);
+  await insertOrder(tx, {
+    client_id: ctx.clientId,
+    id: orderId,
+    order_no: await nextOrderNo(tx, ctx.clientId),
+    order_type: 'rebill',
+    customer_id: due.customerId,
+    campaign_id: due.campaignId,
+    subscription_id: due.subscriptionId,
+    cycle_no: due.cycleNo,
+    parent_order_id: parent?.id ?? originOrderId,
+    root_order_id: originOrderId,
+    billing_address_snapshot: JSON.stringify(billing),
+    currency: due.currency,
+    subtotal_amount: due.amount,
+    total_amount: due.amount,
+  });
+  await insertOrderItem(tx, {
+    client_id: ctx.clientId,
+    id: uuidv7(),
+    order_id: orderId,
+    subscription_id: due.subscriptionId,
+    offer_id: due.offerId,
+    offer_cycle_id: due.cycle.offerCycleId,
+    product_id: due.cycle.productId,
+    role: 'main',
+    position: 0,
+    quantity: due.quantity,
+    unit_price_amount: due.amount / due.quantity,
+    total_amount: due.amount,
+    currency: due.currency,
+  });
+  await writeEvent(tx, ctx, {
+    eventType: 'order.created',
+    entityType: 'order',
+    entityId: orderId,
+    orderId,
+    customerId: due.customerId,
+    payload: {
+      total_amount: due.amount,
+      currency: due.currency,
+      order_type: 'rebill',
+      subscription_id: due.subscriptionId,
+      cycle_no: due.cycleNo,
+    },
+  });
+}
+
+async function sendRebill(
+  deps: PaymentsDeps,
+  ctx: Ctx,
+  started: StartedRebill,
+): Promise<RebillOutcome> {
+  const { db } = deps;
+  const { orderId, transactionId, due, mid, card, customer, billing } = started;
+  let result: NmiResult;
+  try {
+    result = await nmiSale(
+      db,
+      ctx,
+      nmiAccount(mid, deps.env),
+      {
+        transactionId,
+        processorId: mid.processorId,
+        amount: due.amount,
+        currency: due.currency,
+        panAlias: card.token,
+        cvvAlias: null,
+        expMonth: card.expMonth,
+        expYear: card.expYear,
+        billing: {
+          firstName: customer.first_name ?? '',
+          lastName: customer.last_name ?? '',
+          line1: billing.line1 ?? '',
+          line2: billing.line2 ?? null,
+          city: billing.city ?? '',
+          region: billing.region ?? null,
+          postalCode: billing.postal_code ?? '',
+          country: billing.country ?? '',
+          phone: customer.phone,
+        },
+        ip: null,
+        initiatedBy: 'merchant',
+        storedCredential: 'used',
+        initialProviderTxnId: started.initialProviderTxnId,
+        billingMethod: 'recurring',
+      },
+      deps.vgs.outbound,
+    );
+  } catch (error) {
+    if (!(error instanceof ProviderCallError)) {
+      throw error;
+    }
+    // no answer: unknown, the order stays pending, never re-sent; the status checker settles it
+    await withClient(db, ctx.clientId, async (tx) => {
+      await resolveTransaction(tx, transactionId, UNKNOWN_RESULT);
+      await writeEvent(tx, ctx, {
+        eventType: 'transaction.unknown',
+        entityType: 'transaction',
+        entityId: transactionId,
+        orderId,
+        payload: { charge_role: 'rebill', outbound_request_id: error.outboundRequestId },
+      });
+    });
+    ctx.log.warn({ orderId, transactionId }, 'rebill result unknown');
+    return 'unknown';
+  }
+
+  await withClient(db, ctx.clientId, async (tx) => {
+    await resolveTransaction(tx, transactionId, resultColumns(result));
+    await writeEvent(tx, ctx, {
+      eventType: `transaction.${result.status}`,
+      entityType: 'transaction',
+      entityId: transactionId,
+      orderId,
+      customerId: due.customerId,
+      payload: {
+        amount: due.amount,
+        charge_role: 'rebill',
+        cycle_no: due.cycleNo,
+        decline_code: result.declineCode,
+      },
+    });
+    if (result.status === 'approved') {
+      await markOrderPaid(tx, ctx, orderId, due.customerId, card.paymentMethodId);
+    } else {
+      await markOrderUnpaid(tx, ctx, orderId, due.customerId, result.status);
+    }
+  });
+  ctx.log.info(
+    { orderId, transactionId, status: result.status, cycleNo: due.cycleNo },
+    'rebill answered',
+  );
+  return result.status;
 }

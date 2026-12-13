@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { createVgs } from '../adapters/vgs/vgs.js';
 import { loadConfig } from '../platform/config.js';
 import { createDb, type Db } from '../platform/db.js';
 import { createLogger, type Logger } from '../platform/logger.js';
@@ -9,8 +10,14 @@ import { cleanupIdempotencyKeys } from './jobs/idempotency-cleanup.js';
 import { ensurePartitions } from './jobs/partitions.js';
 import { checkPaymentStatusesForAllClients } from './jobs/payment-status.js';
 import { syncProvidersForAllClients } from './jobs/provider-sync.js';
+import { runRebillsForAllClients } from './jobs/rebills.js';
 
 type Job = { name: string; everyMs: number; run: (db: Db, log: Logger) => Promise<void> };
+
+const config = loadConfig();
+const log = createLogger(config.LOG_LEVEL).child({ process: 'worker' });
+// rebills charge saved cards through the VGS outbound proxy; without VGS they don't run
+const vgs = config.VGS_VAULT_ID ? createVgs(config) : undefined;
 
 // Every background job, and how often it runs. A new job is added here.
 const JOBS: Job[] = [
@@ -34,10 +41,21 @@ const JOBS: Job[] = [
     run: (db, log) => syncProvidersForAllClients(db, log),
   },
   { name: 'idempotency-cleanup', everyMs: 60 * 60_000, run: cleanupIdempotencyKeys },
+  // due subscriptions billed (M7): moves money
+  ...(vgs
+    ? [
+        {
+          name: 'rebills',
+          everyMs: 60_000,
+          run: (jobDb: Db, jobLog: Logger) => runRebillsForAllClients(jobDb, vgs, jobLog),
+        },
+      ]
+    : []),
 ];
+if (!vgs) {
+  log.warn('VGS is not configured: rebills are off');
+}
 
-const config = loadConfig();
-const log = createLogger(config.LOG_LEVEL).child({ process: 'worker' });
 const db = createDb(config.DATABASE_URL, config.DATABASE_POOL_MAX, (error) => {
   log.warn({ err: error }, 'idle database connection dropped');
 });
