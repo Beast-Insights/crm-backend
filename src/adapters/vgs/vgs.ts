@@ -116,41 +116,54 @@ export function createVgs(config: Config): Vgs {
       },
       dispatcher: outbound,
     });
-    const body = response.data as {
-      data?: {
-        id?: string;
-        attributes?: Record<string, unknown> & {
-          enriched_attributes?: { card_properties?: Record<string, unknown> };
-        };
-      };
-    };
-    const attrs = body.data?.attributes;
-    if ((response.status !== 201 && response.status !== 303) || !attrs || !body.data?.id) {
+    if (response.status !== 201 && response.status !== 303) {
       throw new AppError('CARD_LOOKUP_FAILED', 502, `VGS card lookup failed (${response.status})`);
     }
-    const props = attrs.enriched_attributes?.card_properties ?? {};
-    const text = (value: unknown): string | null =>
-      typeof value === 'string' && value ? value : null;
-    const bin = text(attrs.first8) ?? text(attrs.bin);
-    const last4 = text(attrs.last4);
-    // the BIN decides the brand when the vault's lookup has none (sandbox test cards)
-    const brand =
-      text(attrs.card_brand) ?? text(props.card_brand) ?? (bin ? brandFromBin(bin) : null);
-    if (!bin || !last4 || !brand) {
-      throw new AppError('CARD_LOOKUP_FAILED', 502, 'VGS returned no BIN, last 4 or brand');
-    }
-    return {
-      cardId: body.data.id,
-      panAlias: text(attrs.pan_alias) ?? card.panAlias,
-      bin,
-      last4,
-      brand: brand.toLowerCase(),
-      funding: (text(attrs.card_type) ?? text(props.card_type))?.toLowerCase() ?? null,
-      issuerName: text(props.issuer_name) ?? text(props.bank_name),
-      issuerCountry: text(props.issuer_country) ?? text(props.country),
-      fingerprint: text(attrs.card_fingerprint),
-    };
+    return readCardDetails(response.data, card.panAlias);
   }
 
   return { outbound, cardDetails };
+}
+
+// Reads a VGS card (POST/GET /cards answer). Bank and country sit in enriched_attributes
+// (bank.issuer_name, card_properties.country_letter_code), seen in the sandbox on 14 Dec.
+export function readCardDetails(data: unknown, panAlias: string): CardDetails {
+  const body = (data ?? {}) as {
+    data?: {
+      id?: string;
+      attributes?: Record<string, unknown> & {
+        enriched_attributes?: {
+          card_properties?: Record<string, unknown>;
+          bank?: Record<string, unknown>;
+        };
+      };
+    };
+  };
+  const attrs = body.data?.attributes;
+  if (!attrs || !body.data?.id) {
+    throw new AppError('CARD_LOOKUP_FAILED', 502, 'VGS returned no card');
+  }
+  const props = attrs.enriched_attributes?.card_properties ?? {};
+  const bank = attrs.enriched_attributes?.bank ?? {};
+  const text = (value: unknown): string | null =>
+    typeof value === 'string' && value ? value : null;
+  const bin = text(attrs.first8) ?? text(attrs.bin);
+  const last4 = text(attrs.last4);
+  // the BIN decides the brand when the vault's lookup has none (sandbox test cards)
+  const brand =
+    text(attrs.card_brand) ?? text(props.card_brand) ?? (bin ? brandFromBin(bin) : null);
+  if (!bin || !last4 || !brand) {
+    throw new AppError('CARD_LOOKUP_FAILED', 502, 'VGS returned no BIN, last 4 or brand');
+  }
+  return {
+    cardId: body.data.id,
+    panAlias: text(attrs.pan_alias) ?? panAlias,
+    bin,
+    last4,
+    brand: brand.toLowerCase(),
+    funding: (text(attrs.card_type) ?? text(props.card_type))?.toLowerCase() ?? null,
+    issuerName: text(bank.issuer_name),
+    issuerCountry: text(props.country_letter_code),
+    fingerprint: text(attrs.card_fingerprint),
+  };
 }
