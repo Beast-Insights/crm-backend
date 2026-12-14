@@ -1,6 +1,6 @@
 # API design
 
-**Every endpoint's request and response, field by field, with examples: `API-REFERENCE.md`.** Short rule list: `API-GUIDE.md`. Plain-language guide for clients: `CLIENT-GUIDE.md`. Tables, fields and their labels: `DATA-MODEL.md`.
+**Every endpoint's request and response, field by field, with examples: `API-REFERENCE.md`.** Short rule list: `API-GUIDE.md`. Plain-language guide for clients: `CLIENT-GUIDE.md`. What we store, the fields and their labels: `DATA-MODEL.md`.
 
 The contract every endpoint follows. Clients, affiliate networks and other partners build against it, so **a change that breaks it needs a new API version** (see Versioning). Endpoint details live in `openapi/openapi.yaml`, generated from the Zod schemas.
 

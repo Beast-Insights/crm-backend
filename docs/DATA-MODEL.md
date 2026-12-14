@@ -1,22 +1,22 @@
 # Beast CRM data model: high-level design and terms
 
-> **Internal: for the team.** It names tables, schemas and fields. For clients, use `CLIENT-DATA-OVERVIEW.md` (plain words, no table names) and `CLIENT-GUIDE.md`.
+> **Internal: for the team.** It describes the data in plain words, with the field names and their labels; it doesn't name database tables (the migrations in `db/migrations` do). For clients, use `CLIENT-DATA-OVERVIEW.md` (plain words, no field names) and `CLIENT-GUIDE.md`.
 
 What the CRM stores, how it fits together, and the plain-language name for every table, field and value. The same words are used on screens (`crm-frontend/src/lib/labels.ts`) and in the client guide (`CLIENT-GUIDE.md`). Column-level detail: `beast-crm-docs/SCHEMA-SPEC.md` (v3.1) + `SCHEMA-V4-CHANGES.md`; the migrations in `db/migrations` are the final word.
 
-**Status:** the whole launch schema is built: **86 tables** (migrations `20261211*` and `20261212*`). Not built, on purpose:
+**Status:** everything planned for launch is built: **86 tables** (migrations `20261211*` and `20261212*`). Not built, on purpose:
 
-| Not built                                                                                                     | Why                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fulfillment (shipments, returns), 3D Secure (`transaction_authentications`), customer messages, custom fields | Deferred until after launch by SCHEMA-V4-CHANGES §4 (approved). Their design stays in the spec; adding them later changes no existing table |
-| Reconciliation (`recon.*`: deposits, fees, reserves, bank lines)                                              | Not in the launch scope (v4 §4). Built once we have real processor and bank files to parse                                                  |
-| MID caps (`merchant.mid_caps`)                                                                                | Caps live in the Beast routing database; the CRM reads them through the routing API (v4 §5 Q3)                                              |
+| Not built                                                                             | Why                                                                                                                                         |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fulfillment (shipments, returns), 3D Secure records, customer messages, custom fields | Deferred until after launch by SCHEMA-V4-CHANGES §4 (approved). Their design stays in the spec; adding them later changes no existing table |
+| Reconciliation (deposits, fees, reserves, bank lines)                                 | Not in the launch scope (v4 §4). Built once we have real processor and bank files to parse                                                  |
+| MID caps                                                                              | Caps live in the Beast routing database; the CRM reads them through the routing API (v4 §5 Q3)                                              |
 
 ---
 
 ## 1. The big picture
 
-The database is split into **9 areas**. Each area is a Postgres schema that owns one kind of data. An area may point to the areas above it, never below. Beast Insights and other systems read **events**, never these tables.
+The database is split into **9 areas**. Each area owns one kind of data. An area may point to the areas above it, never below. Beast Insights and other systems read **events**, never the database directly.
 
 ```mermaid
 flowchart TB
@@ -36,17 +36,17 @@ flowchart TB
   sales --> platform
 ```
 
-| #   | Area (label)         | Schema     | Holds                                                                                               | Tables |
-| --- | -------------------- | ---------- | --------------------------------------------------------------------------------------------------- | ------ |
-| 1   | **Reference lists**  | `ref`      | Fixed lists: types, reasons, decline and advice codes, currencies, countries, event names           | 16     |
-| 2   | **Access**           | `access`   | Your company account, your team's logins and 2FA, API keys, logins to outside CRMs                  | 7      |
-| 3   | **Payment accounts** | `merchant` | Accounts with payment companies, the MIDs inside them, where the money lands and when               | 6      |
-| 4   | **Catalog**          | `catalog`  | What you sell, how it bills, which funnel and website sells it                                      | 9      |
-| 5   | **Customers**        | `crm`      | People, addresses, saved cards, notes, leads, affiliates, blocklist, postback setup                 | 11     |
-| 6   | **Sales**            | `sales`    | Orders, their items, every payment, subscriptions, consent, planned retries                         | 8      |
-| 7   | **Provider records** | `provider` | NMI's own record of each payment and settlement, to check ours against                              | 4      |
-| 8   | **Disputes**         | `disputes` | Chargebacks, their updates, pre-chargeback alerts                                                   | 3      |
-| 9   | **Platform**         | `platform` | The event log, full logs of every call in and out, webhooks, postbacks, workflows, imports, signals | 22     |
+| #   | Area (label)         | Holds                                                                                               | Tables |
+| --- | -------------------- | --------------------------------------------------------------------------------------------------- | ------ |
+| 1   | **Reference lists**  | Fixed lists: types, reasons, decline and advice codes, currencies, countries, event names           | 16     |
+| 2   | **Access**           | Your company account, your team's logins and 2FA, API keys, logins to outside CRMs                  | 7      |
+| 3   | **Payment accounts** | Accounts with payment companies, the MIDs inside them, where the money lands and when               | 6      |
+| 4   | **Catalog**          | What you sell, how it bills, which funnel and website sells it                                      | 9      |
+| 5   | **Customers**        | People, addresses, saved cards, notes, leads, affiliates, blocklist, postback setup                 | 11     |
+| 6   | **Sales**            | Orders, their items, every payment, subscriptions, consent, planned retries                         | 8      |
+| 7   | **Provider records** | NMI's own record of each payment and settlement, to check ours against                              | 4      |
+| 8   | **Disputes**         | Chargebacks, their updates, pre-chargeback alerts                                                   | 3      |
+| 9   | **Platform**         | The event log, full logs of every call in and out, webhooks, postbacks, workflows, imports, signals | 22     |
 
 ---
 
@@ -85,132 +85,132 @@ erDiagram
 
 ## 3. Every table, with its label
 
-### Reference lists (`ref`)
+### Reference lists
 
 Global lists; a new type is a **new row**, never a database change. The app can't edit them (migrations only), except reasons, where a client may add its own.
 
-| Label                       | Table                         | Holds                                                                                                                    |
-| --------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Currencies**              | `ref.currencies`              | ISO codes with their decimals: USD 2, JPY 0, KWD 3                                                                       |
-| **Countries**               | `ref.countries`               | ISO codes: US, GB, IN                                                                                                    |
-| **Payment companies**       | `ref.providers`               | NMI, VGS, Ethoca, Verifi, RocketMetrics, Everflow, Sticky, Konnektive, VRIO, Checkout Champ, PostHog, and what each does |
-| **Payment method families** | `ref.payment_method_families` | Card, Wallet, Bank debit, Pay later, Crypto, …                                                                           |
-| **Payment method types**    | `ref.payment_method_types`    | Card today; Apple Pay, ACH, SEPA, Klarna, … are new rows later                                                           |
-| **Order types**             | `ref.order_types`             | Straight sale, Trial, Subscription first order, Rebill, Upsell order                                                     |
-| **Payment types**           | `ref.transaction_types`       | Sale, Authorization, Capture, Void, Refund, Credit, Return, …                                                            |
-| **Reasons**                 | `ref.reason_codes`            | Why a refund, void, cancel, pause, restart, date change, block or reject happened                                        |
-| **Decline reasons**         | `ref.decline_codes`           | Declined by bank, Card details not valid, Duplicate payment blocked, Payment system error                                |
-| **Next-step advice**        | `ref.advice_codes`            | What the network says to do: Don't try again, Retry after 24 hours, Get updated card, …                                  |
-| **Code translations**       | `ref.decline_code_map`        | Turns each provider's raw code (NMI 200, 300, …) into our decline reason and advice                                      |
-| **Network retry limits**    | `ref.retry_limits`            | Visa / Mastercard caps on retries, as data                                                                               |
-| **Event names**             | `ref.event_types`             | order.approved, refund.approved, subscription.cancelled, … (44 names)                                                    |
-| **Money line types**        | `ref.money_line_types`        | Sale, Refund, Chargeback, fees, reserve holds and releases (for reconciliation)                                          |
-| **Money line translations** | `ref.money_line_type_map`     | Turns a processor's raw line type into ours                                                                              |
-| **Provider currency rules** | `ref.provider_currency_rules` | Where a provider's API uses different decimals from ISO                                                                  |
+| Label                       | Holds                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Currencies**              | ISO codes with their decimals: USD 2, JPY 0, KWD 3                                                                       |
+| **Countries**               | ISO codes: US, GB, IN                                                                                                    |
+| **Payment companies**       | NMI, VGS, Ethoca, Verifi, RocketMetrics, Everflow, Sticky, Konnektive, VRIO, Checkout Champ, PostHog, and what each does |
+| **Payment method families** | Card, Wallet, Bank debit, Pay later, Crypto, …                                                                           |
+| **Payment method types**    | Card today; Apple Pay, ACH, SEPA, Klarna, … are new rows later                                                           |
+| **Order types**             | Straight sale, Trial, Subscription first order, Rebill, Upsell order                                                     |
+| **Payment types**           | Sale, Authorization, Capture, Void, Refund, Credit, Return, …                                                            |
+| **Reasons**                 | Why a refund, void, cancel, pause, restart, date change, block or reject happened                                        |
+| **Decline reasons**         | Declined by bank, Card details not valid, Duplicate payment blocked, Payment system error                                |
+| **Next-step advice**        | What the network says to do: Don't try again, Retry after 24 hours, Get updated card, …                                  |
+| **Code translations**       | Turns each provider's raw code (NMI 200, 300, …) into our decline reason and advice                                      |
+| **Network retry limits**    | Visa / Mastercard caps on retries, as data                                                                               |
+| **Event names**             | order.approved, refund.approved, subscription.cancelled, … (44 names)                                                    |
+| **Money line types**        | Sale, Refund, Chargeback, fees, reserve holds and releases (for reconciliation)                                          |
+| **Money line translations** | Turns a processor's raw line type into ours                                                                              |
+| **Provider currency rules** | Where a provider's API uses different decimals from ISO                                                                  |
 
-### Access (`access`)
+### Access
 
-| Label                 | Table                     | One row is                                                                                    |
-| --------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
-| **Client**            | `access.clients`          | One company using the CRM. Every other row belongs to exactly one client                      |
-| **Team member**       | `access.users`            | One person who logs in: Owner, Admin, Agent or Viewer                                         |
-| **Login session**     | `access.user_sessions`    | One signed-in browser                                                                         |
-| **2FA method**        | `access.user_mfa_methods` | An authenticator app, SMS or email code for a team member (the secret is in the secret store) |
-| **Invite**            | `access.user_invites`     | An invitation link sent to a new team member                                                  |
-| **API key**           | `access.api_keys`         | One key a system uses to call the API: Client, Partner, Provider or Internal                  |
-| **Outside CRM login** | `access.source_accounts`  | A connection to another CRM we import from (Sticky, Konnektive, …)                            |
+| Label                 | One row is                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| **Client**            | One company using the CRM. Every other row belongs to exactly one client                      |
+| **Team member**       | One person who logs in: Owner, Admin, Agent or Viewer                                         |
+| **Login session**     | One signed-in browser                                                                         |
+| **2FA method**        | An authenticator app, SMS or email code for a team member (the secret is in the secret store) |
+| **Invite**            | An invitation link sent to a new team member                                                  |
+| **API key**           | One key a system uses to call the API: Client, Partner, Provider or Internal                  |
+| **Outside CRM login** | A connection to another CRM we import from (Sticky, Konnektive, …)                            |
 
-### Payment accounts (`merchant`)
+### Payment accounts
 
-| Label                 | Table                         | One row is                                                                        |
-| --------------------- | ----------------------------- | --------------------------------------------------------------------------------- |
-| **Payment account**   | `merchant.provider_accounts`  | An account with a payment company (one NMI login). Its key is in the secret store |
-| **MID**               | `merchant.mids`               | One merchant account at the bank, with the **statement name** customers see       |
-| **Processor account** | `merchant.processor_accounts` | Who sends the money (an acquirer or processor relationship, one portal login)     |
-| **Bank account**      | `merchant.bank_accounts`      | Where the money lands. Only the last 4 digits are stored                          |
-| **Funding terms**     | `merchant.mid_funding_terms`  | When a MID's money arrives (T+2), fees, reserves. Dated; periods can't overlap    |
-| **MID identifiers**   | `merchant.mid_external_ids`   | The numbers processor and bank files use for a MID, so we can match them          |
+| Label                 | One row is                                                                        |
+| --------------------- | --------------------------------------------------------------------------------- |
+| **Payment account**   | An account with a payment company (one NMI login). Its key is in the secret store |
+| **MID**               | One merchant account at the bank, with the **statement name** customers see       |
+| **Processor account** | Who sends the money (an acquirer or processor relationship, one portal login)     |
+| **Bank account**      | Where the money lands. Only the last 4 digits are stored                          |
+| **Funding terms**     | When a MID's money arrives (T+2), fees, reserves. Dated; periods can't overlap    |
+| **MID identifiers**   | The numbers processor and bank files use for a MID, so we can match them          |
 
-### Catalog (`catalog`)
+### Catalog
 
-| Label              | Table                     | One row is                                                                                          |
-| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Product**        | `catalog.products`        | One thing you sell (SKU, name, shippable or not)                                                    |
-| **Offer**          | `catalog.offers`          | How a product is sold: one-time, trial then subscription, subscription, or prepaid                  |
-| **Billing step**   | `catalog.offer_cycles`    | One step of an offer: _step 0 = today's price, step 1 = after 14 days, repeat every 30 days_        |
-| **Campaign**       | `catalog.campaigns`       | One sales bucket: its currency, MIDs and offers                                                     |
-| **Campaign offer** | `catalog.campaign_offers` | An offer placed in a campaign, as the **main offer** or an **upsell**, in order                     |
-| **Campaign MID**   | `catalog.campaign_mids`   | A MID this campaign may charge on                                                                   |
-| **Site**           | `catalog.sites`           | A storefront: brand, support contacts, terms and cancel pages. A new white-label skin is a new site |
-| **Site domain**    | `catalog.site_domains`    | A web address for a site                                                                            |
-| **Site MID**       | `catalog.site_mids`       | A MID a site may use (only if acquirers approve MIDs per website)                                   |
+| Label              | One row is                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| **Product**        | One thing you sell (SKU, name, shippable or not)                                                    |
+| **Offer**          | How a product is sold: one-time, trial then subscription, subscription, or prepaid                  |
+| **Billing step**   | One step of an offer: _step 0 = today's price, step 1 = after 14 days, repeat every 30 days_        |
+| **Campaign**       | One sales bucket: its currency, MIDs and offers                                                     |
+| **Campaign offer** | An offer placed in a campaign, as the **main offer** or an **upsell**, in order                     |
+| **Campaign MID**   | A MID this campaign may charge on                                                                   |
+| **Site**           | A storefront: brand, support contacts, terms and cancel pages. A new white-label skin is a new site |
+| **Site domain**    | A web address for a site                                                                            |
+| **Site MID**       | A MID a site may use (only if acquirers approve MIDs per website)                                   |
 
-### Customers (`crm`)
+### Customers
 
-| Label               | Table                       | One row is                                                                       |
-| ------------------- | --------------------------- | -------------------------------------------------------------------------------- |
-| **Customer**        | `crm.customers`             | One person. **The same email is the same customer**                              |
-| **Address**         | `crm.addresses`             | A billing or shipping address. Orders keep a frozen copy                         |
-| **Card**            | `crm.payment_methods`       | A saved card: brand, last 4, expiry, BIN, bank. **Never the full number or CVV** |
-| **Card token**      | `crm.payment_method_tokens` | The vault's stand-in for the card number (`tok_…`), used to charge it            |
-| **Note**            | `crm.notes`                 | A comment on a customer, order, subscription or payment                          |
-| **Lead**            | `crm.prospects`             | Someone who started checkout but hasn't paid: Open, Converted or Abandoned       |
-| **Affiliate**       | `crm.affiliates`            | A traffic source, with its payout (CPA) and network                              |
-| **Sub-affiliate**   | `crm.affiliate_subs`        | A sub-id under an affiliate                                                      |
-| **Affiliate site**  | `crm.affiliate_sites`       | A site an affiliate sends to (or owns, if exclusive)                             |
-| **Blocklist entry** | `crm.blocklist_entries`     | An email, phone, IP, card, BIN, address or customer we refuse (or review)        |
-| **Postback setup**  | `crm.postback_configs`      | When and how to tell an affiliate network about a sale, refund or chargeback     |
+| Label               | One row is                                                                       |
+| ------------------- | -------------------------------------------------------------------------------- |
+| **Customer**        | One person. **The same email is the same customer**                              |
+| **Address**         | A billing or shipping address. Orders keep a frozen copy                         |
+| **Card**            | A saved card: brand, last 4, expiry, BIN, bank. **Never the full number or CVV** |
+| **Card token**      | The vault's stand-in for the card number (`tok_…`), used to charge it            |
+| **Note**            | A comment on a customer, order, subscription or payment                          |
+| **Lead**            | Someone who started checkout but hasn't paid: Open, Converted or Abandoned       |
+| **Affiliate**       | A traffic source, with its payout (CPA) and network                              |
+| **Sub-affiliate**   | A sub-id under an affiliate                                                      |
+| **Affiliate site**  | A site an affiliate sends to (or owns, if exclusive)                             |
+| **Blocklist entry** | An email, phone, IP, card, BIN, address or customer we refuse (or review)        |
+| **Postback setup**  | When and how to tell an affiliate network about a sale, refund or chargeback     |
 
-### Sales (`sales`)
+### Sales
 
-| Label                     | Table                              | One row is                                                                                          |
-| ------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Order**                 | `sales.orders`                     | One purchase, and one per subscription billing cycle                                                |
-| **Order item**            | `sales.order_items`                | One product line in an order: the main offer or an upsell                                           |
-| **Payment** (transaction) | `sales.transactions`               | **One call to the bank**: sale, retry, refund or void. Never edited after the result, never deleted |
-| **Order number counter**  | `sales.order_counters`             | Hands out the next order number per client                                                          |
-| **Subscription**          | `sales.subscriptions`              | A recurring plan: status, next bill date and amount, current cycle                                  |
-| **Consent** (mandate)     | `sales.mandates`                   | The customer's agreement to be charged again: terms, amount, interval, when and how they agreed     |
-| **Card-on-file link**     | `sales.payment_method_cof_anchors` | The first customer payment per payment account, which later automatic charges point back to         |
-| **Scheduled retry**       | `sales.retry_schedules`            | A planned future retry of a declined payment                                                        |
+| Label                     | One row is                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Order**                 | One purchase, and one per subscription billing cycle                                                |
+| **Order item**            | One product line in an order: the main offer or an upsell                                           |
+| **Payment** (transaction) | **One call to the bank**: sale, retry, refund or void. Never edited after the result, never deleted |
+| **Order number counter**  | Hands out the next order number per client                                                          |
+| **Subscription**          | A recurring plan: status, next bill date and amount, current cycle                                  |
+| **Consent** (mandate)     | The customer's agreement to be charged again: terms, amount, interval, when and how they agreed     |
+| **Card-on-file link**     | The first customer payment per payment account, which later automatic charges point back to         |
+| **Scheduled retry**       | A planned future retry of a declined payment                                                        |
 
-### Provider records (`provider`)
+### Provider records
 
-| Label                | Table                              | One row is                                                |
-| -------------------- | ---------------------------------- | --------------------------------------------------------- |
-| **Provider record**  | `provider.provider_records`        | NMI's own record of a payment, matched to ours            |
-| **Provider action**  | `provider.provider_record_actions` | Something NMI did to it: sale, settle, refund, chargeback |
-| **Settlement batch** | `provider.settlement_batches`      | One batch of payments NMI settled, with totals            |
-| **Sync position**    | `provider.sync_cursors`            | How far we've read each payment account's records         |
+| Label                | One row is                                                |
+| -------------------- | --------------------------------------------------------- |
+| **Provider record**  | NMI's own record of a payment, matched to ours            |
+| **Provider action**  | Something NMI did to it: sale, settle, refund, chargeback |
+| **Settlement batch** | One batch of payments NMI settled, with totals            |
+| **Sync position**    | How far we've read each payment account's records         |
 
-### Disputes (`disputes`)
+### Disputes
 
-| Label                 | Table                      | One row is                                               |
-| --------------------- | -------------------------- | -------------------------------------------------------- |
-| **Chargeback**        | `disputes.disputes`        | A customer asked their bank for the money back           |
-| **Chargeback update** | `disputes.dispute_updates` | Each step of it (evidence due, won, lost)                |
-| **Alert**             | `disputes.alerts`          | An early warning (Ethoca, CDRN, RDR) before a chargeback |
+| Label                 | One row is                                               |
+| --------------------- | -------------------------------------------------------- |
+| **Chargeback**        | A customer asked their bank for the money back           |
+| **Chargeback update** | Each step of it (evidence due, won, lost)                |
+| **Alert**             | An early warning (Ethoca, CDRN, RDR) before a chargeback |
 
-### Platform (`platform`)
+### Platform
 
-| Label                               | Table                                                                            | One row is                                                                                     |
-| ----------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **Event**                           | `platform.events`                                                                | One change, recorded once (_order 100245 approved_). Feeds Beast Insights, webhooks, postbacks |
-| **Event reader position**           | `platform.event_consumers`                                                       | How far each internal reader has got, per client                                               |
-| **API call log**                    | `platform.api_requests`                                                          | Every call to our API, in full, secrets hidden                                                 |
-| **Outgoing call log**               | `platform.outbound_requests`                                                     | Every call we make to NMI, VGS and others, in full                                             |
-| **Incoming message log**            | `platform.inbound_messages`                                                      | Every answer and webhook we receive, stored before anything else                               |
-| **Webhook receipt**                 | `platform.inbound_receipts`                                                      | One provider webhook, so a repeat is processed once                                            |
-| **Duplicate guard**                 | `platform.idempotency_keys`                                                      | Each request's key, so a repeat never runs twice                                               |
-| **Webhook endpoint**                | `platform.webhook_endpoints`                                                     | Where we send a client's events                                                                |
-| **Webhook delivery / try**          | `platform.webhook_deliveries`, `platform.webhook_delivery_attempts`              | One event sent to an endpoint, and each try with its full request and answer                   |
-| **Postback job / try**              | `platform.postback_jobs`, `platform.postback_attempts`                           | One postback to fire, and each try with the full URL and answer                                |
-| **Blocklist hit**                   | `platform.blocklist_hits`                                                        | Each time a blocklist entry matched, and what happened                                         |
-| **Workflow run / step**             | `platform.workflow_runs`, `platform.workflow_steps`                              | A background job (rebill, retry, reminder) and its steps                                       |
-| **Outside id**                      | `platform.external_refs`                                                         | Links an id in another CRM (a Sticky order number) to our record                               |
-| **Import batch / record / mapping** | `platform.import_batches`, `platform.import_records`, `platform.import_mappings` | One import run, each record read (kept as evidence), and how their values map to ours          |
-| **Identity link**                   | `platform.identity_links`                                                        | An outside identity (PostHog id, Everflow transaction id) linked to a customer or order        |
-| **Signal name / signal**            | `platform.signal_keys`, `platform.signals`                                       | A named data point (funnel time, VPN flag, fraud score) and each value observed                |
+| Label                               | One row is                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Event**                           | One change, recorded once (_order 100245 approved_). Feeds Beast Insights, webhooks, postbacks |
+| **Event reader position**           | How far each internal reader has got, per client                                               |
+| **API call log**                    | Every call to our API, in full, secrets hidden                                                 |
+| **Outgoing call log**               | Every call we make to NMI, VGS and others, in full                                             |
+| **Incoming message log**            | Every answer and webhook we receive, stored before anything else                               |
+| **Webhook receipt**                 | One provider webhook, so a repeat is processed once                                            |
+| **Duplicate guard**                 | Each request's key, so a repeat never runs twice                                               |
+| **Webhook endpoint**                | Where we send a client's events                                                                |
+| **Webhook delivery / try**          | One event sent to an endpoint, and each try with its full request and answer                   |
+| **Postback job / try**              | One postback to fire, and each try with the full URL and answer                                |
+| **Blocklist hit**                   | Each time a blocklist entry matched, and what happened                                         |
+| **Workflow run / step**             | A background job (rebill, retry, reminder) and its steps                                       |
+| **Outside id**                      | Links an id in another CRM (a Sticky order number) to our record                               |
+| **Import batch / record / mapping** | One import run, each record read (kept as evidence), and how their values map to ours          |
+| **Identity link**                   | An outside identity (PostHog id, Everflow transaction id) linked to a customer or order        |
+| **Signal name / signal**            | A named data point (funnel time, VPN flag, fraud score) and each value observed                |
 
 ---
 
@@ -218,7 +218,7 @@ Global lists; a new type is a **new row**, never a database change. The app can'
 
 Fields most tables have, not repeated below: `client_id` (**Client**), `id` (**ID**), `created_at` (**Created**), `updated_at` (**Last changed**), `version` (**Version**: bumps on every change, so two people can't overwrite each other), `deactivated_at` (**Deactivated**: we never delete), `extras` (**Extra details**), `origin` (**Created here or imported**), `source_account_id` / `import_record_id` (**Imported from**).
 
-### Order (`sales.orders`)
+### Order
 
 | Field                                                              | Label                                                                        | Meaning                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -239,7 +239,7 @@ Fields most tables have, not repeated below: `client_id` (**Client**), `id` (**I
 | `placed_at`                                                        | **Order date**                                                               |                                                        |
 | `created_by_user_id`, `created_by_api_key_id`                      | **Created by**                                                               | A team member or a system                              |
 
-### Payment (`sales.transactions`)
+### Payment
 
 | Field                                                                           | Label                                                          | Meaning                                                                  |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -266,7 +266,7 @@ Fields most tables have, not repeated below: `client_id` (**Client**), `id` (**I
 | `requested_at`, `processed_at`                                                  | **Sent at**, **Answered at**                                   |                                                                          |
 | `actor_user_id`, `actor_api_key_id`                                             | **Done by**                                                    |                                                                          |
 
-### Subscription (`sales.subscriptions`)
+### Subscription
 
 | Field                                                   | Label                                                 | Meaning                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- |
@@ -295,7 +295,7 @@ Fields most tables have, not repeated below: `client_id` (**Client**), `id` (**I
 | `fingerprint`                                              | **Card fingerprint**                                                 | Same card = same fingerprint, across customers |
 | `cof_status`                                               | **Can be charged again**                                             | None, Yes, Not valid                           |
 
-### Chargeback and alert (`disputes`)
+### Chargeback and alert
 
 | Field                                                   | Label                                                              | Meaning                                                      |
 | ------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
@@ -311,16 +311,16 @@ Fields most tables have, not repeated below: `client_id` (**Client**), `id` (**I
 
 ### Catalog, sites, MIDs, affiliates
 
-| Field                                                          | Label                                                          | Meaning                                                           |
-| -------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `offers.offer_kind`                                            | **Offer type**                                                 | One-time, Trial then subscription, Subscription, Prepaid          |
-| `offer_cycles.cycle_no`, `price_amount`, `days_to_next`        | **Step**, **Price**, **Days until next charge**                | 0 = first charge                                                  |
-| `campaigns.campaign_no`, `sites.site_no`                       | **Campaign number**, **Site number**                           |                                                                   |
-| `sites.brand_name`, `support_email`, `terms_url`, `cancel_url` | **Brand**, **Support email**, **Terms page**, **Cancel page**  |                                                                   |
-| `mids.descriptor`, `descriptor_phone`, `mcc`                   | **Statement name**, **Statement phone**, **Business category** |                                                                   |
-| `mids.gateway_no`                                              | **Gateway number**                                             | Internal; never shown to clients                                  |
-| `affiliates.external_ref`, `cpa_amount`                        | **Affiliate id**, **Payout per sale**                          |                                                                   |
-| `blocklist_entries.match_type`, `action`, `applies_to`         | **Block by**, **Action**, **Applies to**                       | Email, IP, card, … / Block or Review / Initial, Upsell, Rebill, … |
+| Field                                                    | Label                                                          | Meaning                                                           |
+| -------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `offer_kind`                                             | **Offer type**                                                 | One-time, Trial then subscription, Subscription, Prepaid          |
+| `cycle_no`, `price_amount`, `days_to_next`               | **Step**, **Price**, **Days until next charge**                | 0 = first charge                                                  |
+| `campaign_no`, `site_no`                                 | **Campaign number**, **Site number**                           |                                                                   |
+| `brand_name`, `support_email`, `terms_url`, `cancel_url` | **Brand**, **Support email**, **Terms page**, **Cancel page**  |                                                                   |
+| `descriptor`, `descriptor_phone`, `mcc`                  | **Statement name**, **Statement phone**, **Business category** |                                                                   |
+| `gateway_no`                                             | **Gateway number**                                             | Internal; never shown to clients                                  |
+| `external_ref`, `cpa_amount`                             | **Affiliate id**, **Payout per sale**                          |                                                                   |
+| `match_type`, `action`, `applies_to`                     | **Block by**, **Action**, **Applies to**                       | Email, IP, card, … / Block or Review / Initial, Upsell, Rebill, … |
 
 ---
 
