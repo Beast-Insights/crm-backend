@@ -9,7 +9,7 @@ Postgres 16 on the Beast Insights Azure server. Each environment has its own dat
 | sandbox | `beast_crm_sandbox`                                                 | CI, on merge to `main`    |
 | live    | `beast_crm_live` (later)                                            | CI, with manual approval  |
 
-Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES.md`. The whole launch schema (86 tables) is built; what each table is, in plain words, and what is deliberately not built: `docs/DATA-MODEL.md`.
+Source of truth for tables: `beast-crm-docs/SCHEMA-SPEC.md` + `SCHEMA-V4-CHANGES.md`. The whole launch schema (86 tables) is built; what each kind of record is, in plain words (no table names), and what is deliberately not built: `docs/DATA-MODEL.md`.
 
 ## Migrations (dbmate)
 
