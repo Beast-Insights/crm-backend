@@ -1,18 +1,24 @@
 // Demo data so anyone can call the API. Safe to re-run.
 //   npm run db:seed                      local database (DATABASE_URL)
 //   npm run db:seed -- --env sandbox     sandbox database (SANDBOX_DATABASE_URL, the owner login)
+//   npm run db:seed -- --env demo        the Vercel demo database (DEMO_DATABASE_URL, the owner login)
 //   add --new-key to issue a fresh demo API key (shown once; only its hash is stored)
-// Never run against live: the demo client exists only in local and sandbox.
+// Never run against live: the demo client exists only in local, sandbox and demo.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
 const args = process.argv.slice(2);
 const envName = args.includes('--env') ? args[args.indexOf('--env') + 1] : 'local';
-const urls = { local: process.env.DATABASE_URL, sandbox: process.env.SANDBOX_DATABASE_URL };
+const urls = {
+  local: process.env.DATABASE_URL,
+  sandbox: process.env.SANDBOX_DATABASE_URL,
+  // the Vercel demo's own database (docs/DEPLOY.md), the owner login
+  demo: process.env.DEMO_DATABASE_URL,
+};
 const url = urls[envName];
 if (!url) {
-  console.error(`No database URL for env "${envName}" (local and sandbox only).`);
+  console.error(`No database URL for env "${envName}" (local, sandbox and demo only).`);
   process.exit(1);
 }
 

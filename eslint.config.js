@@ -109,8 +109,8 @@ export default defineConfig(
     },
   },
   {
-    // config files and scripts are allowed default exports and console output
-    files: ['*.config.{js,ts}', 'scripts/**', 'eslint.config.js'],
+    // config files, scripts and Vercel function entries (api/) are allowed default exports and console output
+    files: ['*.config.{js,ts}', 'scripts/**', 'eslint.config.js', 'api/**'],
     rules: { 'no-restricted-exports': 'off', 'no-console': 'off' },
   },
   {
