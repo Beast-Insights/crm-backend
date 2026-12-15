@@ -17,6 +17,11 @@ const ConfigSchema = z.object({
   VGS_CA_PATH: z.string().default('certs/vgs-sandbox-ca.pem'),
   VGS_CMP_CLIENT_ID: z.string().optional(),
   VGS_CMP_CLIENT_SECRET: z.string().optional(),
+
+  // Vercel only (docs/DEPLOY.md): there is no long-running worker, so Vercel Cron calls
+  // /internal/jobs/run with this secret, and the jobs connect as the worker login.
+  CRON_SECRET: z.string().min(32).optional(),
+  WORKER_DATABASE_URL: z.string().min(1).optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

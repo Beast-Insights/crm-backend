@@ -2,56 +2,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createVgs } from '../adapters/vgs/vgs.js';
 import { loadConfig } from '../platform/config.js';
-import { createDb, type Db } from '../platform/db.js';
-import { createLogger, type Logger } from '../platform/logger.js';
-import { CONSUMERS } from './consumers.js';
-import { runConsumers } from './jobs/event-consumers.js';
-import { cleanupIdempotencyKeys } from './jobs/idempotency-cleanup.js';
-import { ensurePartitions } from './jobs/partitions.js';
-import { checkPaymentStatusesForAllClients } from './jobs/payment-status.js';
-import { syncProvidersForAllClients } from './jobs/provider-sync.js';
-import { runRebillsForAllClients } from './jobs/rebills.js';
-
-type Job = { name: string; everyMs: number; run: (db: Db, log: Logger) => Promise<void> };
+import { createDb } from '../platform/db.js';
+import { createLogger } from '../platform/logger.js';
+import { workerJobs } from './job-list.js';
 
 const config = loadConfig();
 const log = createLogger(config.LOG_LEVEL).child({ process: 'worker' });
 // rebills charge saved cards through the VGS outbound proxy; without VGS they don't run
 const vgs = config.VGS_VAULT_ID ? createVgs(config) : undefined;
-
-// Every background job, and how often it runs. A new job is added here.
-const JOBS: Job[] = [
-  { name: 'event-consumers', everyMs: 2_000, run: (db, log) => runConsumers(db, log, CONSUMERS) },
-  {
-    name: 'partitions',
-    everyMs: 60 * 60_000,
-    run: async (db, log) => {
-      await ensurePartitions(db, log);
-    },
-  },
-  // payments with no answer yet: ask NMI (M6, docs/PAYMENTS.md)
-  {
-    name: 'payment-status',
-    everyMs: 60_000,
-    run: (db, log) => checkPaymentStatusesForAllClients(db, log),
-  },
-  {
-    name: 'provider-sync',
-    everyMs: 5 * 60_000,
-    run: (db, log) => syncProvidersForAllClients(db, log),
-  },
-  { name: 'idempotency-cleanup', everyMs: 60 * 60_000, run: cleanupIdempotencyKeys },
-  // due subscriptions billed (M7): moves money
-  ...(vgs
-    ? [
-        {
-          name: 'rebills',
-          everyMs: 60_000,
-          run: (jobDb: Db, jobLog: Logger) => runRebillsForAllClients(jobDb, vgs, jobLog),
-        },
-      ]
-    : []),
-];
+// every job and how often it runs: src/worker/job-list.ts
+const JOBS = workerJobs(vgs);
 if (!vgs) {
   log.warn('VGS is not configured: rebills are off');
 }
