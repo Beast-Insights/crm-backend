@@ -156,6 +156,20 @@ describe('orders API: the money path', () => {
       expect(await events(order.id)).toEqual(
         expect.arrayContaining(['order.created', 'transaction.approved', 'order.approved']),
       );
+      // the card facts from VGS are kept with the saved card
+      const saved = await admin
+        .selectFrom('sales.transactions as t')
+        .innerJoin('crm.payment_methods as pm', (join) =>
+          join.onRef('pm.client_id', '=', 't.client_id').onRef('pm.id', '=', 't.payment_method_id'),
+        )
+        .select(['pm.funding', 'pm.issuer_country', 'pm.details'])
+        .where('t.id', '=', fromPublicId('transaction', must(txn, 'a transaction').id))
+        .executeTakeFirstOrThrow();
+      expect(saved).toMatchObject({
+        funding: 'credit',
+        issuer_country: 'US',
+        details: { card_segment: 'personal', card_product: 'standard' },
+      });
     });
 
     it('cascades a decline once to the next MID, without the CVV, and stops', async () => {

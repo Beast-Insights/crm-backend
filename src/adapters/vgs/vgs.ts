@@ -24,6 +24,9 @@ export type CardDetails = {
   funding: string | null;
   issuerName: string | null;
   issuerCountry: string | null;
+  // personal or commercial, and the card's product (standard, platinum, …)
+  segment: string | null;
+  product: string | null;
   fingerprint: string | null;
 };
 
@@ -161,9 +164,15 @@ export function readCardDetails(data: unknown, panAlias: string): CardDetails {
     bin,
     last4,
     brand: brand.toLowerCase(),
-    funding: (text(attrs.card_type) ?? text(props.card_type))?.toLowerCase() ?? null,
+    // a prepaid card is "prepaid", even when VGS also calls it debit or credit
+    funding:
+      props.prepaid_card === true
+        ? 'prepaid'
+        : ((text(attrs.card_type) ?? text(props.card_type))?.toLowerCase() ?? null),
     issuerName: text(bank.issuer_name),
     issuerCountry: text(props.country_letter_code),
+    segment: text(props.card_segment_type)?.toLowerCase() ?? null,
+    product: text(props.product_name)?.toLowerCase() ?? null,
     fingerprint: text(attrs.card_fingerprint),
   };
 }

@@ -182,7 +182,11 @@ export async function attachCardInTx(
     issuer_country: input.card.issuerCountry,
     billing_address_id: input.billingAddressId,
     cvv_expires_at: cvvExpiresAt,
-    details: JSON.stringify({ vgs_card_id: input.card.cardId }),
+    details: JSON.stringify({
+      vgs_card_id: input.card.cardId,
+      card_segment: input.card.segment,
+      card_product: input.card.product,
+    }),
   });
   await insertToken(tx, {
     client_id: ctx.clientId,
