@@ -50,6 +50,8 @@ describe('readCardDetails', () => {
       funding: 'debit',
       issuerName: 'CONOTOXIA SP. Z O.O',
       issuerCountry: 'PL',
+      segment: 'personal',
+      product: 'standard',
       fingerprint: '2kTtLt8gVQNo7VaGwRjP6XnLrrtHgQ18dcYMZMvSmDFX',
     });
   });
@@ -58,7 +60,27 @@ describe('readCardDetails', () => {
     const card = readCardDetails(cardWithout('enriched_attributes'), 'tok_x');
     expect(card.issuerName).toBeNull();
     expect(card.issuerCountry).toBeNull();
+    expect(card.segment).toBeNull();
+    expect(card.product).toBeNull();
+    expect(card.funding).toBe('debit');
     expect(card.brand).toBe('visa');
+  });
+
+  it('marks a prepaid card as prepaid, whatever its credit/debit type', () => {
+    const props = SANDBOX_CARD.data.attributes.enriched_attributes.card_properties;
+    const prepaid = {
+      data: {
+        ...SANDBOX_CARD.data,
+        attributes: {
+          ...SANDBOX_CARD.data.attributes,
+          enriched_attributes: {
+            ...SANDBOX_CARD.data.attributes.enriched_attributes,
+            card_properties: { ...props, prepaid_card: true },
+          },
+        },
+      },
+    };
+    expect(readCardDetails(prepaid, 'tok_x').funding).toBe('prepaid');
   });
 
   it('refuses an answer with no card, or no BIN / last 4', () => {

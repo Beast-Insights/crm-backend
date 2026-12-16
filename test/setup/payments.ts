@@ -267,6 +267,8 @@ export function fakeVgs(proxyUrl: string): Vgs & { lookups: string[] } {
         funding: 'credit',
         issuerName: 'TEST BANK',
         issuerCountry: 'US',
+        segment: 'personal',
+        product: 'standard',
         fingerprint: `fp_${card.panAlias}`,
       };
       return Promise.resolve(details);
